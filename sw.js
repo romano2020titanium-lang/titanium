@@ -1,11 +1,9 @@
-const V="titanium-v8";
-const FILES=["./","index.html","style.css","lib.js?v=1","app.js?v=1","manifest.webmanifest","icon-192.png","icon-512.png","logo.png","Mizan.Assets.Cairo-Regular.ttf","Mizan.Assets.Cairo-SemiBold.ttf","Mizan.Assets.Cairo-Bold.ttf"];
-self.addEventListener("install",e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting()))});
+const V="titanium-v9";
+const FILES=["./","index.html","style.css","lib.js","app.js","manifest.webmanifest","icon-192.png","icon-512.png","logo.png","Mizan.Assets.Cairo-Regular.ttf","Mizan.Assets.Cairo-SemiBold.ttf","Mizan.Assets.Cairo-Bold.ttf"];
+self.addEventListener("install",e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:"reload"})))).then(()=>self.skipWaiting()))});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==V).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
+/* network first: always the newest build when online, cached copy only when offline */
 self.addEventListener("fetch",e=>{
   const r=e.request; if(r.method!=="GET"||new URL(r.url).origin!==location.origin) return;
-  e.respondWith(caches.open(V).then(c=>c.match(r,{ignoreSearch:false}).then(hit=>{
-    const net=fetch(r).then(res=>{ if(res.ok) c.put(r,res.clone()); return res; }).catch(()=>hit);
-    return hit||net;
-  })));
+  e.respondWith(fetch(r,{cache:"no-cache"}).then(res=>{ if(res.ok){ const cp=res.clone(); caches.open(V).then(c=>c.put(r,cp)); } return res; }).catch(()=>caches.open(V).then(c=>c.match(r,{ignoreSearch:true}))));
 });
