@@ -1,27 +1,84 @@
-/* Per-user Google Drive sync: data lives in the user's own hidden app folder (drive.appdata). */
+/* Per-user Google Drive sync: data lives in the user's own hidden app folder (drive.appdata).
+   Permanent connection: authorization-code flow with a refresh token, exchanged by our stateless
+   Apps Script helper (the client secret lives only there, never in this file). */
 (function(){
 const CLIENT_ID="557113059831-qq0alsu1s1olr9e3vl8r4vhvtdgsulqf.apps.googleusercontent.com";
 const SCOPE="https://www.googleapis.com/auth/drive.appdata";
+const EXEC="https://script.google.com/macros/s/AKfycbx5NzS1qisS3j2lBBljvmy_6aYUwEfBQDlArEiwpFBh8I0nouAgnrKP5BzB8teZDPQY/exec";
+const REDIRECT="https://romano2020titanium-lang.github.io/titanium/";
 const FLAG="tit_drive", API="https://www.googleapis.com/drive/v3", UP="https://www.googleapis.com/upload/drive/v3";
-let tok=null, tokExp=0, fileId=null, tc=null, needReconnect=false;
+const TOK="tit_drive_tok", RT="tit_drive_rt", NONCE="tit_drive_nonce", PEND="tit_drive_pending";
+let fileId=null, needReconnect=false, refreshing=null;
 const on=()=>localStorage.getItem(FLAG)==="1";
 window.driveOn=on;
-function loadGsi(){ return new Promise((res,rej)=>{ if(window.google&&google.accounts&&google.accounts.oauth2) return res(); const s=document.createElement("script"); s.src="https://accounts.google.com/gsi/client"; s.async=true; s.onload=()=>res(); s.onerror=()=>rej(new Error("تعذر تحميل تسجيل الدخول من Google. تأكد من الإنترنت")); document.head.appendChild(s); }); }
-async function getToken(interactive){
-  if(tok&&Date.now()<tokExp-60000) return tok;
-  if(!interactive&&needReconnect) throw new Error("RECONNECT");
-  await loadGsi();
-  return new Promise((res,rej)=>{
-    tc=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPE,
-      callback:r=>{ if(r&&r.access_token){ tok=r.access_token; tokExp=Date.now()+(+r.expires_in||3600)*1000; needReconnect=false; res(tok); } else { needReconnect=true; rej(new Error(r&&r.error==="access_denied"?"لم يتم السماح بالوصول للدرايف":"RECONNECT")); } },
-      error_callback:e=>{ needReconnect=true; rej(new Error(e&&e.type==="popup_closed"?"تم إغلاق نافذة تسجيل الدخول":"RECONNECT")); }});
-    tc.requestAccessToken({prompt:interactive?"select_account":""});
-  });
+function redirectUri(){ return location.origin+location.pathname.replace(/[^\/]*$/,""); }
+function tok(){ try{ const o=JSON.parse(localStorage.getItem(TOK)||"null"); if(o&&o.t&&Date.now()<o.exp-60000) return o.t; }catch(e){} return null; }
+function saveTok(t,secs){ localStorage.setItem(TOK,JSON.stringify({t:t,exp:Date.now()+(+secs||3600)*1000})); }
+function hasRt(){ return !!localStorage.getItem(RT); }
+function stored(){ return tok()||hasRt(); }
+async function gauth(body){
+  try{
+    const r=await fetch(EXEC,{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify(body)});
+    return (await r.json())||{ok:false,error:"bad"};
+  }catch(e){ return {ok:false,error:"net"}; }
 }
+function authUrl(){
+  const n=Math.random().toString(36).slice(2)+Date.now().toString(36); localStorage.setItem(NONCE,n);
+  return "https://accounts.google.com/o/oauth2/v2/auth?client_id="+encodeURIComponent(CLIENT_ID)
+    +"&redirect_uri="+encodeURIComponent(REDIRECT)
+    +"&response_type=code&scope="+encodeURIComponent(SCOPE)
+    +"&access_type=offline&prompt=consent&include_granted_scopes=true&state="+n;
+}
+/* full-page hop to Google (works in the home-screen app too, no popup). Local data is always saved before. */
+function authGo(){ location.href=authUrl(); }
+async function refreshToken(){
+  if(refreshing) return refreshing;
+  refreshing=(async function(){
+    const rt=localStorage.getItem(RT); if(!rt) return null;
+    const j=await gauth({action:"gauth",kind:"refresh",refresh_token:rt});
+    if(j.ok&&j.access_token){ saveTok(j.access_token,j.expires_in); needReconnect=false; return j.access_token; }
+    if(j.error==="invalid_grant"){ localStorage.removeItem(RT); localStorage.removeItem(TOK); }
+    needReconnect=true; return null;
+  })();
+  try{ return await refreshing; } finally { refreshing=null; }
+}
+async function getToken(){
+  const t=tok(); if(t) return t;
+  const n=await refreshToken(); if(n) return n;
+  needReconnect=true; throw new Error("RECONNECT");
+}
+/* returning from Google */
+(function(){
+  const s=location.search||""; if(!/[?&](code|error)=/.test(s)) return;
+  const p=new URLSearchParams(s);
+  if(p.get("state")!==localStorage.getItem(NONCE)) return;
+  const code=p.get("code"), err=p.get("error");
+  try{ history.replaceState(null,"",location.pathname); }catch(e){}
+  localStorage.removeItem(NONCE);
+  if(!code){ needReconnect=true; localStorage.removeItem(PEND); window.__driveErr=err||"cancelled"; return; }
+  window.__driveExchanging=true;
+  gauth({action:"gauth",kind:"code",code:code,redirect_uri:REDIRECT}).then(function(j){
+    window.__driveExchanging=false;
+    if(j.ok&&j.access_token){
+      saveTok(j.access_token,j.expires_in);
+      if(j.refresh_token) localStorage.setItem(RT,j.refresh_token);
+      needReconnect=false; localStorage.setItem(FLAG,"1"); localStorage.removeItem(PEND);
+      window.__driveJustConnected=true;
+    }else{
+      localStorage.removeItem(PEND); needReconnect=true; window.__driveErr=j.error||"exchange";
+    }
+    if(window.__driveAfterConnect) window.__driveAfterConnect();
+  });
+})();
 async function dfetch(url,opt,retry){
-  const t=await getToken(false);
-  const r=await fetch(url,Object.assign({},opt,{headers:Object.assign({Authorization:"Bearer "+t},(opt&&opt.headers)||{})}));
-  if(r.status===401&&!retry){ tok=null; return dfetch(url,opt,true); }
+  const mk=t=>Object.assign({},opt,{headers:Object.assign({Authorization:"Bearer "+t},(opt&&opt.headers)||{})});
+  let r=await fetch(url,mk(await getToken()));
+  if(r.status===401&&retry!==false){
+    localStorage.removeItem(TOK);
+    const n=await refreshToken();
+    if(n) r=await fetch(url,mk(n));
+  }
+  if(r.status===401){ needReconnect=true; throw new Error("RECONNECT"); }
   if(!r.ok){ const x=await r.text().catch(()=>""); throw new Error(r.status===403&&/accessNotConfigured|has not been used/i.test(x)?"خدمة الدرايف غير مفعّلة":"خطأ من الدرايف ("+r.status+")"); }
   return r;
 }
@@ -68,21 +125,22 @@ window.driveCard=function(){
   if(on()) return '<div class="card"><h2 style="margin-top:0">الدرايف الخاص بك</h2><p>'+ICONS.ok+' مربوط. بياناتك محفوظة في حساب Google الخاص بك (مجلد مخفي لا يراه أحد غيرك)، وتتزامن تلقائيًا بين هاتفك وكمبيوترك.</p><p class="mute" style="font-size:13.5px;line-height:1.8">لربط جهاز جديد: افتح الرابط العام للتطبيق على الجهاز الجديد واضغط "اربط الدرايف بتاعك" بنفس حساب Google. لا تحتاج كودًا.'+(syncErr?"<br>آخر خطأ: "+esc(syncErr):"")+'</p><div class="btns"><button class="btn" data-act="syncnow">مزامنة الآن</button><button class="btn sec" data-act="drivereconnect">إعادة تسجيل الدخول</button><button class="btn sec" data-act="drivedisconnect">فصل الدرايف عن هذا الجهاز</button></div></div>';
   return '<div class="card"><h2 style="margin-top:0">اربط الدرايف بتاعك</h2><p style="line-height:1.9">سجّل الدخول بحساب Google مرة واحدة، فتُحفظ بياناتك في درايفك أنت وتتزامن تلقائيًا بين الهاتف والكمبيوتر. التطبيق لا يرى أي ملف آخر في درايفك.</p><div class="btns"><button class="btn" data-act="driveconnect">اربط الدرايف بتاعك</button></div></div>';
 };
-ACT.driveconnect=async()=>{
-  try{ toast("جارٍ فتح تسجيل الدخول..."); await getToken(true); }catch(e){ toast(e.message==="RECONNECT"?"لم يكتمل تسجيل الدخول":e.message); return; }
-  try{
-    const r=await dGet(); const had=L.organization||L.accounts.length;
-    if(r.data&&had){ /* both sides have data: merge, never overwrite */ }
-    localStorage.setItem(FLAG,"1"); ensureCfg(); fileId=null; meta.dirty=true; save();
-    toast("تم ربط الدرايف"); render(); sync();
-  }catch(e){ toast(e.message); }
-};
-ACT.drivereconnect=async()=>{ try{ await getToken(true); toast("تم"); sync(); }catch(e){ toast(e.message==="RECONNECT"?"لم يكتمل تسجيل الدخول":e.message); } };
-ACT.drivedisconnect=()=>confirmBox("سيتوقف هذا الجهاز عن المزامنة مع الدرايف. بياناتك تبقى على الجهاز وفي درايفك.","فصل",()=>{ localStorage.removeItem(FLAG); tok=null; if(cfg&&cfg.drive){ cfg=null; localStorage.removeItem(CFG); } render(); statusIdle(); });
+ACT.driveconnect=()=>{ if(!navigator.onLine) return toast("يلزم اتصال بالإنترنت"); toast("جارٍ فتح تسجيل الدخول..."); localStorage.setItem(PEND,"1"); setTimeout(authGo,250); };
+ACT.drivereconnect=()=>{ needReconnect=false; toast("جارٍ فتح تسجيل الدخول..."); localStorage.setItem(PEND,"1"); setTimeout(authGo,250); };
+ACT.drivedisconnect=()=>confirmBox("سيتوقف هذا الجهاز عن المزامنة مع الدرايف. بياناتك تبقى على الجهاز وفي درايفك.","فصل",()=>{ localStorage.removeItem(FLAG); localStorage.removeItem(TOK); localStorage.removeItem(RT); if(cfg&&cfg.drive){ cfg=null; localStorage.removeItem(CFG); } render(); statusIdle(); });
 if(on()) ensureCfg();
-$("#syncBtn").onclick=()=>{ if(!cfg){ go("settings"); return; } if(on()&&(needReconnect||!tok)){ getToken(true).then(()=>{ toast("جارٍ المزامنة..."); sync(); }).catch(e=>toast(e.message==="RECONNECT"?"لم يكتمل تسجيل الدخول":e.message)); return; } toast("جارٍ المزامنة..."); sync(); };
+$("#syncBtn").onclick=()=>{ if(!cfg){ go("settings"); return; } if(on()&&!stored()){ toast("جارٍ فتح تسجيل الدخول..."); localStorage.setItem(PEND,"1"); setTimeout(authGo,250); return; } toast("جارٍ المزامنة..."); sync(); };
 const oSync=window.sync;
-window.sync=async function(){ await oSync(); if(on()&&needReconnect){ syncErr=""; setStatus("off","اضغط لإعادة ربط الدرايف"); } };
-window.__drive={getToken,dGet,dPost,on};
+window.sync=async function(){
+  await oSync();
+  if(on()&&needReconnect){ syncErr=""; setStatus("off","اضغط لتجديد دخول الدرايف"); }
+};
+window.__driveAfterConnect=async function(){
+  if(window.__driveJustConnected){
+    try{ fileId=null; ensureCfg(); await dGet(); meta.dirty=true; save(); toast("تم ربط الدرايف"); render(); sync(); }
+    catch(e){ toast(e.message==="RECONNECT"?"لم يكتمل تسجيل الدخول":e.message); }
+  }else if(window.__driveErr){ toast("لم يكتمل تسجيل الدخول، جرّب تاني"); }
+};
+window.__drive={getToken,dGet,dPost,on,stored,refreshToken};
 if(on()) setTimeout(()=>sync(),50);
 })();
