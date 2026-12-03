@@ -15,7 +15,7 @@ const today = () => { const d=new Date(); return d.getFullYear()+"-"+pad(d.getMo
 const thisMonth = () => today().slice(0,7);
 const uid = () => (crypto.randomUUID?crypto.randomUUID():"id-"+Date.now().toString(36)+Math.random().toString(36).slice(2,10));
 const esc = s => String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const AR = s => String(s).replace(/[0-9]/g,d=>"٠١٢٣٤٥٦٧٨٩"[d]);
+const AR = s => (window.DIGITS==="en")?String(s):String(s).replace(/[0-9]/g,d=>"٠١٢٣٤٥٦٧٨٩"[d]);
 const dshow = d => d ? AR(d.slice(8,10)+" / "+d.slice(5,7)+" / "+d.slice(0,4)) : "";
 
 function fmtNum(v, digits){
@@ -23,7 +23,7 @@ function fmtNum(v, digits){
   let s = v.toFixed(digits); let [i,f]=s.split(".");
   i = i.replace(/\B(?=(\d{3})+(?!\d))/g,",");
   s = f?i+"."+f:i;
-  s = AR(s).replace(/,/g,"٬").replace(/\./g,"٫");
+  s = (window.DIGITS==="en")?s:AR(s).replace(/,/g,"٬").replace(/\./g,"٫");
   return (neg?"−":"")+s;
 }
 const fmt = (cents,c) => fmtNum(cents/scale(c), Math.max(2,cur(c).digits));
@@ -45,8 +45,8 @@ function chkDate(v){ if(!/^\d{4}-\d{2}-\d{2}$/.test(v||"")||isNaN(Date.parse(v))
 function chkMoney(v,zero=false,signed=false){ if(!Number.isFinite(v)||v>LIMIT||v<-LIMIT||(!signed&&v<0)||(!zero&&v===0)) throw new Error("أدخل مبلغًا صحيحًا أكبر من صفر"); return v; }
 
 /* ---------- ledger model ---------- */
-const COLS = ["accounts","transactions","invoices","subscribers"];
-function emptyLedger(){ return {version:5,organization:null,accounts:[],transactions:[],invoices:[],subscribers:[],audit:[],deleted:{},_u:0}; }
+const COLS = ["accounts","transactions","invoices","subscribers","funds","budgets","pledges","campaigns","recurring","counts","people","audit"];
+function emptyLedger(){ return {version:5,organization:null,accounts:[],transactions:[],invoices:[],subscribers:[],funds:[],budgets:[],pledges:[],campaigns:[],recurring:[],counts:[],people:[],audit:[],deleted:{},_u:0}; }
 function normalize(L){
   L = L||emptyLedger();
   for(const k of COLS) if(!Array.isArray(L[k])) L[k]=[];
@@ -81,6 +81,8 @@ function invStatus(L,inv,td){
   if(p<=0) return "غير مسدد";
   return "مسدد جزئيًا";
 }
+const monthIdx = m => +m.slice(0,4)*12+ +m.slice(5,7);
+const isDue = (s,m) => { const p=s.period||"monthly"; if(p==="monthly") return true; const st=s.startMonth||"2000-01"; const d=monthIdx(m)-monthIdx(st); return d>=0&&d%(p==="quarterly"?3:12)===0; };
 const monthlyMov = (L,sid,month) => L.transactions.find(t=>!t.voided&&t.subscriptionId===sid&&t.subscriptionMonth===month);
 
 /* ---------- operations (each mutates a clone and returns it) ---------- */
@@ -129,9 +131,13 @@ function checkMovement(L,t){
   } else need(t.party,"اسم الطرف");
   need(t.category,"البند"); need(t.method,"طريقة الدفع"); need(t.note,"التفاصيل",false,2000);
 }
+const MOV_EXTRA=["fundId","receiptNo","pledgeId","pending","approvedBy","recurId","personId","hasPhoto","fxRate","recurMonth","campaignId","exchangeId"];
+const isClosed=(L,d)=>!!(L.organization&&L.organization.closedUntil&&d<=L.organization.closedUntil);
 function opSaveMovement(old,input){
   const L=clone(old);
   const t={subscriptionId:input.subscriptionId||"",subscriptionMonth:input.subscriptionMonth||"",invoiceId:input.invoiceId||"",id:input.id,type:input.type,date:input.date,accountId:input.accountId,toAccountId:input.type==="transfer"?input.toAccountId:"",amount:input.amount,category:need(input.category,"البند"),party:need(input.party,"الطرف",input.type!=="transfer"),method:need(input.method,"وسيلة الدفع"),note:need(input.note,"التفاصيل",false,2000)};
+  const prev0=input.id?L.transactions.find(x=>x.id===input.id&&!x.voided):null;
+  for(const k of MOV_EXTRA){ const v=input[k]!==undefined?input[k]:(prev0?prev0[k]:undefined); if(v!==undefined&&v!=="") t[k]=v; }
   let prev=null;
   if(!t.id){ t.id=uid(); t.createdAt=new Date().toISOString(); }
   else{
@@ -142,13 +148,22 @@ function opSaveMovement(old,input){
   if((t.invoiceId||t.subscriptionId)&&t.date>today()) throw new Error("السداد الفعلي لا يسجل بتاريخ مستقبلي");
   t.updatedAt=new Date().toISOString();
   checkMovement(L,t);
+  if(isClosed(L,t.date)||(prev&&isClosed(L,prev.date))) throw new Error("هذه الفترة مقفلة (حتى "+L.organization.closedUntil+"). أعد فتحها من الإعدادات إن لزم.");
   if(t.invoiceId){ const inv=L.invoices.find(i=>i.id===t.invoiceId); if(inv){ const others=paidOf(L,inv.id)-(prev?prev.amount:0); if(others+t.amount>inv.amount) throw new Error("إجمالي السداد أكبر من قيمة المستحق"); } }
   if(prev) L.transactions[L.transactions.indexOf(prev)]=stamp(t); else L.transactions.push(stamp(t));
   return L;
 }
 function opVoidMovement(old,id){
   const L=clone(old); const t=L.transactions.find(x=>x.id===id&&!x.voided); if(!t) throw new Error("الحركة غير موجودة أو تم إلغاؤها");
+  if(isClosed(L,t.date)) throw new Error("هذه الفترة مقفلة. أعد فتحها من الإعدادات إن لزم.");
   t.voided=true; t.updatedAt=new Date().toISOString(); stamp(t); return L;
+}
+function opRestoreMovement(old,id){
+  const L=clone(old); const t=L.transactions.find(x=>x.id===id&&x.voided); if(!t) throw new Error("الحركة غير موجودة في السلة");
+  if(isClosed(L,t.date)) throw new Error("هذه الفترة مقفلة. أعد فتحها أولًا.");
+  if(t.subscriptionId&&monthlyMov(L,t.subscriptionId,t.subscriptionMonth)) throw new Error("توجد دفعة مسجلة لنفس الاشتراك في نفس الشهر");
+  if(t.invoiceId){ const inv=L.invoices.find(i=>i.id===t.invoiceId); if(inv&&paidOf(L,inv.id)+t.amount>inv.amount) throw new Error("الاستعادة تتجاوز قيمة المستحق"); }
+  t.voided=false; t.updatedAt=new Date().toISOString(); stamp(t); return L;
 }
 function opSaveInvoice(old,input){
   const L=clone(old); if(!L.organization) throw new Error("أدخل بيانات المنشأة أولًا");
@@ -188,6 +203,7 @@ function opSaveSubscriber(old,input){
   let prev=input.id?L.subscribers.find(s=>s.id===input.id):null;
   if(input.id&&!prev) throw new Error("المشترك غير موجود");
   const s={id:prev?prev.id:uid(),name:need(input.name,"اسم المشترك"),currency:cur(input.currency||L.organization.currency).code,category:need(input.category,"بند الاشتراك"),amount:chkMoney(input.amount),active:input.active!==false};
+  for(const k of ["phone","family","notes","period","startMonth","personId"]){ const v=input[k]!==undefined?input[k]:(prev?prev[k]:undefined); if(v!==undefined&&v!=="") s[k]=v; }
   if(prev&&prev.currency!==s.currency&&L.transactions.some(t=>t.subscriptionId===s.id)) throw new Error("عملة مشترك له دفعات لا يمكن تغييرها");
   if(L.subscribers.some(x=>x.id!==s.id&&x.currency===s.currency&&x.name.toLowerCase()===s.name.toLowerCase())) throw new Error("المشترك مسجل بالفعل بنفس الاسم والعملة");
   if(prev) L.subscribers[L.subscribers.indexOf(prev)]=stamp(s); else L.subscribers.push(stamp(s));
@@ -222,6 +238,7 @@ function mergeLedgers(a,b){
     for(const r of b[col]){ const x=m.get(r.id); if(!x||(r._u||0)>(x._u||0)) m.set(r.id,r); }
     out[col]=[...m.values()].filter(r=>!(del[r.id]&&del[r.id]>=(r._u||0)));
   }
+  if(out.audit.length>3000){ out.audit.sort((x,y)=>x.at<y.at?1:-1); out.audit=out.audit.slice(0,3000); }
   const ou=(a._u||0)>=(b._u||0)?a:b;
   out.organization=(a.organization&&b.organization)?((a.organization._u||0)>=(b.organization._u||0)?a.organization:b.organization):(a.organization||b.organization);
   out._u=Math.max(a._u||0,b._u||0);
@@ -337,7 +354,7 @@ function repMonthly(L,month,currency){
   const subs=L.subscribers.filter(s=>s.currency===currency).sort((a,b)=>a.name.localeCompare(b.name,"ar"));
   const R={title:"الاشتراكات الشهرية — "+MONTHS[+month.slice(5)-1]+" "+month.slice(0,4),digits:cur(currency).digits,sub:["العملة: "+cur(currency).name+" ("+currency+")"],summary:[],cols:[["الاسم"],["البند"],["المبلغ المعتاد",1],["الحالة"],["المحصل",1],["تاريخ التحصيل"],["طريقة الدفع"]],rows:[]};
   let coll=0,exp=0,np=0;
-  for(const s of subs){ if(!s.active&&!monthlyMov(L,s.id,month)) continue; const m=monthlyMov(L,s.id,month); if(s.active) exp+=s.amount; if(m){coll+=m.amount}else if(s.active)np++;
+  for(const s of subs){ if(!((s.active&&isDue(s,month))||monthlyMov(L,s.id,month))) continue; const m=monthlyMov(L,s.id,month); if(s.active) exp+=s.amount; if(m){coll+=m.amount}else if(s.active)np++;
     R.rows.push([s.name,s.category,s.amount/scale(currency),m?"مسدد":(s.active?"غير مسدد":"موقوف"),m?m.amount/scale(currency):0,m?m.date:"",m?m.method:""]); }
   R.summary=["المحصل: "+money(coll,currency),"المتوقع من النشطين: "+money(exp,currency),"غير المسددين: "+AR(np)];
   return R;

@@ -93,10 +93,10 @@ function go(p){ V.page=p; V.sel=new Set(); closeModal(); render(); scrollTo(0,0)
 function renderNav(){
   $("#side").innerHTML=PAGES.map(p=>'<button data-go="'+p[0]+'" class="'+(V.page===p[0]?"on":"")+'"><i>'+p[2]+'</i>'+p[1]+'</button>').join("");
   const t=[["home","الرئيسية",ICONS.home],["moves","الحركات",ICONS.moves],["monthly","الاشتراكات",ICONS.monthly],["reports","التقارير",ICONS.reports],["more","المزيد",ICONS.more]];
-  $("#tabs").innerHTML=t.map(p=>'<button data-go="'+p[0]+'" class="'+((V.page===p[0]||(p[0]==="more"&&["invoices","accounts","settings"].includes(V.page)))?"on":"")+'"><i>'+p[2]+'</i>'+p[1]+'</button>').join("");
+  $("#tabs").innerHTML=t.map(p=>'<button data-go="'+p[0]+'" class="'+((V.page===p[0]||(p[0]==="more"&&!["home","moves","monthly","reports"].includes(V.page)))?"on":"")+'"><i>'+p[2]+'</i>'+p[1]+'</button>').join("");
 }
 document.addEventListener("click",e=>{
-  const g=e.target.closest("[data-go]"); if(g){ const p=g.dataset.go; if(p==="more"){ modal("المزيد",'<div class="btns" style="flex-direction:column">'+["invoices","accounts","settings"].map(k=>'<button class="btn sec" data-go="'+k+'">'+PAGES.find(x=>x[0]===k)[2]+" "+PAGES.find(x=>x[0]===k)[1]+'</button>').join("")+'</div>',[{label:"إغلاق",cls:"sec",fn:closeModal}]); } else go(p); return; }
+  const g=e.target.closest("[data-go]"); if(g){ const p=g.dataset.go; if(p==="more"){ modal("المزيد",'<div class="btns" style="flex-direction:column">'+PAGES.filter(x=>!["home","moves","monthly","reports"].includes(x[0])).map(x=>'<button class="btn sec" data-go="'+x[0]+'">'+x[2]+" "+x[1]+'</button>').join("")+'</div>',[{label:"إغلاق",cls:"sec",fn:closeModal}]); } else go(p); return; }
   const a=e.target.closest("[data-act]"); if(a){ ACT[a.dataset.act]&&ACT[a.dataset.act](a.dataset,a,e); }
 });
 const ACT={};
@@ -124,8 +124,9 @@ function render(){
   const bn=$("#banner");
   if(!cfg){ bn.hidden=false; bn.innerHTML=ICONS.warn+" هذا الجهاز غير مربوط بالمزامنة. افتح <b>رابطك الخاص</b> الذي وصلك مرة واحدة على هذا الجهاز لتتزامن بياناتك مع باقي أجهزتك، أو اربط الجهاز بكود من جهاز مربوط.<div class=\"btns\" style=\"margin-top:10px\"><button class=\"btn sm\" data-act=\"pairenter\">ربط بكود من ٦ أرقام</button></div>"; } else if(inboxMeta&&!L.organization&&!L.accounts.length){ bn.hidden=false; bn.innerHTML=ICONS.ok+" وصلت بيانات من برنامج الكمبيوتر. استيراد بيانات الكمبيوتر؟<div class=\"btns\" style=\"margin-top:10px\"><button class=\"btn sm\" data-act=\"inboximport\">استيراد بيانات الكمبيوتر</button></div>"; } else bn.hidden=true;
   if(!L.organization){ v.innerHTML=setupView(); return; }
-  v.innerHTML=({home:homeView,moves:movesView,accounts:accountsView,invoices:invoicesView,monthly:monthlyView,reports:reportsView,settings:settingsView}[V.page]||homeView)()+sign();
+  v.innerHTML=({home:homeView,moves:movesView,accounts:accountsView,invoices:invoicesView,monthly:monthlyView,reports:reportsView,settings:settingsView,...(window.EXTRA_VIEWS||{})}[V.page]||homeView)()+sign();
   if(V.page==="reports") bindReports();
+  if(window.afterRender) afterRender();
 }
 
 /* ---- setup ---- */
@@ -140,7 +141,7 @@ ACT.setup=()=>form({title:"إعداد المنشأة",fields:[
     N=opSaveAccount(N,{name:v.an,type:v.at,currency:c,opening:parseMoney(v.op,c,true),openingDate:v.od}); closeModal(); commit(N,"تم الإعداد"); }});
 
 /* ---- home ---- */
-function homeView(){
+function homeViewBase(){
   const b=balances(L), cs=usedCurrencies(), m=thisMonth(), td=today();
   let h='<h1>الرئيسية</h1><div class="btns"><button class="btn" data-act="addmov" data-t="income">+ أموال واردة</button><button class="btn sec" data-act="addmov" data-t="expense">− دفع أموال</button><button class="btn sec" data-act="addmov" data-t="transfer">⇄ تحويل</button></div>';
   for(const c of cs){
@@ -150,7 +151,7 @@ function homeView(){
     h+='<div class="grid g3"><div class="stat"><small>إجمالي الرصيد — '+c+'</small><b class="'+(tot<0?"neg":"")+'">'+fmt(tot,c)+'</b></div><div class="stat"><small>وارد هذا الشهر</small><b class="pos">'+fmt(inc,c)+'</b></div><div class="stat"><small>مدفوع هذا الشهر</small><b class="neg">'+fmt(exp,c)+'</b></div></div><div style="height:10px"></div>';
   }
   const late=L.invoices.filter(i=>!i.voided&&invStatus(L,i,td)==="متأخر");
-  const subs=L.subscribers.filter(s=>s.active&&!monthlyMov(L,s.id,m));
+  const subs=L.subscribers.filter(s=>s.active&&isDue(s,m)&&!monthlyMov(L,s.id,m));
   h+='<div class="grid">'+
    '<div class="stat" data-go="invoices" style="cursor:pointer"><small>مستحقات متأخرة</small><b class="'+(late.length?"warn":"")+'">'+AR(late.length)+'</b></div>'+
    '<div class="stat" data-go="monthly" style="cursor:pointer"><small>لم يدفعوا اشتراك '+MONTHS[+m.slice(5)-1]+'</small><b>'+AR(subs.length)+'</b></div></div>';
@@ -185,7 +186,9 @@ document.addEventListener("input",e=>{ const id=e.target.id; const F=V.mvF; if(i
 document.addEventListener("change",e=>{ const id=e.target.id, F=V.mvF; if(id==="mvt"){F.type=e.target.value;render();} if(id==="mva"){F.acc=e.target.value;render();} if(id==="mvf"){F.from=dOutSoft(e.target.value);render();} if(id==="mvto"){F.to=dOutSoft(e.target.value);render();} });
 function refreshMoves(){ const pos=$("#mvq").selectionStart; render(); const q=$("#mvq"); q.focus(); q.setSelectionRange(pos,pos); }
 ACT.addmov=d=>movForm({type:d.t});
-function movForm(t){
+var homeView=function(){ return homeViewBase(); };
+function movForm(t){ if(window.featMovForm) return featMovForm(t); return movFormBase(t); }
+function movFormBase(t){
   const edit=!!t.id, isT=()=>false;
   const accs=accOpts(); if(!accs.length) return toast("أضف حسابًا ماليًا أولًا");
   form({title:(edit?"تعديل ":"")+TYPE_NAME[t.type],fields:[
@@ -204,7 +207,7 @@ ACT.movmenu=d=>{
   const t=L.transactions.find(x=>x.id===d.id); if(!t) return; const c=movCur(L,t);
   const info='<div class="card" style="box-shadow:none"><b>'+TYPE_NAME[t.type]+" — "+money(t.amount,c)+'</b><br><span class="mute">'+dshow(t.date)+" · "+esc((accOf(L,t.accountId)||{}).name||"")+(t.type==="transfer"?" ← "+esc((accOf(L,t.toAccountId)||{}).name||""):" · "+esc(t.party))+"<br>"+esc(t.category)+" · "+esc(t.method)+(t.note?"<br>"+esc(t.note):"")+(t.voided?"<br><b class='neg'>ملغاة</b>":"")+'</span></div>';
   const b=[]; if(!t.voided){ b.push({label:"تعديل",fn:()=>{ closeModal(); movForm(t); }}); b.push({label:"إلغاء الحركة",cls:"bad",fn:()=>{ confirmBox("إلغاء هذه الحركة؟ سيعاد حساب الرصيد وتبقى في السجل كملغاة.","إلغاء الحركة",()=>commit(opVoidMovement(L,t.id),"تم إلغاء الحركة")); }}); }
-  b.push({label:"إغلاق",cls:"sec",fn:closeModal}); modal("تفاصيل الحركة",info,b);
+  if(window.featMovMenu) featMovMenu(t,b); b.push({label:"إغلاق",cls:"sec",fn:closeModal}); modal("تفاصيل الحركة",info,b);
 };
 
 /* ---- accounts ---- */
@@ -264,29 +267,29 @@ function settleForm(i){
 function monthlyView(){
   const cs=[...new Set(L.subscribers.map(s=>s.currency).concat(usedCurrencies()))]; if(!V.mcur||!cs.includes(V.mcur)) V.mcur=cs[0];
   const c=V.mcur, m=V.month, subs=L.subscribers.filter(s=>s.currency===c).sort((a,b)=>a.name.localeCompare(b.name,"ar"));
-  let coll=0,exp=0,np=0; const rows=subs.filter(s=>s.active||monthlyMov(L,s.id,m)).map(s=>{ const mv=monthlyMov(L,s.id,m); if(s.active) exp+=s.amount; if(mv) coll+=mv.amount; else if(s.active) np++; return {s,mv}; });
+  let coll=0,exp=0,np=0; const rows=subs.filter(s=>(s.active&&isDue(s,m))||monthlyMov(L,s.id,m)).map(s=>{ const mv=monthlyMov(L,s.id,m); if(s.active) exp+=s.amount; if(mv) coll+=mv.amount; else if(s.active) np++; return {s,mv}; });
   const [y,mo]=m.split("-").map(Number), isNow=m>=thisMonth();
   let h='<h1>الاشتراكات الشهرية</h1><div class="monthnav"><button class="btn sec sm" data-act="mprev">›</button><b>'+MONTHS[mo-1]+" "+AR(y)+'</b><button class="btn sec sm" data-act="mnext"'+(isNow?" disabled":"")+'>‹</button></div>';
   if(cs.length>1) h+='<div class="bar"><select id="mcur">'+cs.map(x=>'<option'+(x===c?" selected":"")+'>'+x+'</option>').join("")+'</select></div>';
   h+='<div class="grid g3"><div class="stat"><small>المحصل</small><b class="pos">'+fmt(coll,c)+'</b></div><div class="stat"><small>المتوقع من النشطين</small><b>'+fmt(exp,c)+'</b></div><div class="stat"><small>لم يدفعوا</small><b class="'+(np?"warn":"")+'">'+AR(np)+'</b></div></div>';
-  h+='<div class="btns"><button class="btn" data-act="addsub">+ مشترك</button><button class="btn sec" data-act="selunpaid">تحديد غير المسددين</button><button class="btn" data-act="paysel" '+(V.sel.size?"":"disabled style='opacity:.5'")+'>تسجيل المحدد ('+AR(V.sel.size)+')</button><button class="btn sec" data-act="copyunpaid">نسخ قائمة غير المسددين</button></div>';
-  h+='<div class="card">'+(rows.map(({s,mv})=>'<div class="row">'+(mv||!s.active?'<span style="width:24px"></span>':'<input type="checkbox" class="chk" data-act="selsub" data-id="'+s.id+'"'+(V.sel.has(s.id)?" checked":"")+'>')+'<div class="main" data-act="subpay" data-id="'+s.id+'"><b>'+esc(s.name)+(s.active?"":" (موقوف)")+'</b><small>'+esc(s.category)+" · "+money(s.amount,c)+(mv?" · دُفع "+dshow(mv.date):"")+'</small></div><span class="chip '+(mv?"ok":"no")+'" data-act="subpay" data-id="'+s.id+'">'+(mv?"مسدد":"غير مسدد")+'</span><button class="btn sec sm" data-act="editsub" data-id="'+s.id+'">'+ICONS.edit+'</button></div>').join("")||'<div class="empty">لا يوجد مشتركون بعد. أضف أول مشترك.</div>')+'</div>';
+  h+='<div class="btns"><button class="btn" data-act="addsub">+ مشترك</button><button class="btn sec" data-act="selunpaid">تحديد غير المسددين</button><button class="btn" data-act="paysel" '+(V.sel.size?"":"disabled style='opacity:.5'")+'>تسجيل المحدد ('+AR(V.sel.size)+')</button><button class="btn sec" data-act="copyunpaid">نسخ قائمة غير المسددين</button><button class="btn sec" data-act="remindall">تذكير واتساب للمتأخرين</button></div>';
+  h+='<div class="card">'+(rows.map(({s,mv})=>'<div class="row">'+(mv||!s.active?'<span style="width:24px"></span>':'<input type="checkbox" class="chk" data-act="selsub" data-id="'+s.id+'"'+(V.sel.has(s.id)?" checked":"")+'>')+'<div class="main" data-act="subpay" data-id="'+s.id+'"><b>'+esc(s.name)+(s.active?"":" (موقوف)")+'</b><small>'+esc(s.category)+" · "+money(s.amount,c)+(mv?" · دُفع "+dshow(mv.date):"")+'</small></div><span class="chip '+(mv?"ok":"no")+'" data-act="subpay" data-id="'+s.id+'">'+(mv?"مسدد":"غير مسدد")+'</span>'+(!mv&&s.active?'<button class="btn sec sm" data-act="remind" data-id="'+s.id+'" title="تذكير واتساب">'+(ICONS.wa||"تذكير")+'</button>':"")+'<button class="btn sec sm" data-act="editsub" data-id="'+s.id+'">'+ICONS.edit+'</button></div>').join("")||'<div class="empty">لا يوجد مشتركون بعد. أضف أول مشترك.</div>')+'</div>';
   return h;
 }
 document.addEventListener("change",e=>{ if(e.target.id==="mcur"){ V.mcur=e.target.value; V.sel=new Set(); render(); } });
 ACT.mprev=()=>{ const [y,m]=V.month.split("-").map(Number); const d=new Date(y,m-2,1); V.month=d.getFullYear()+"-"+pad(d.getMonth()+1); V.sel=new Set(); render(); };
 ACT.mnext=()=>{ const [y,m]=V.month.split("-").map(Number); const d=new Date(y,m,1); const n=d.getFullYear()+"-"+pad(d.getMonth()+1); if(n<=thisMonth()){ V.month=n; V.sel=new Set(); render(); } };
 ACT.selsub=(d,el)=>{ if(el.checked) V.sel.add(d.id); else V.sel.delete(d.id); render(); };
-ACT.selunpaid=()=>{ V.sel=new Set(L.subscribers.filter(s=>s.active&&s.currency===V.mcur&&!monthlyMov(L,s.id,V.month)).map(s=>s.id)); render(); };
-ACT.copyunpaid=()=>{ const names=L.subscribers.filter(s=>s.active&&s.currency===V.mcur&&!monthlyMov(L,s.id,V.month)).map(s=>"• "+s.name+" — "+money(s.amount,s.currency)); const txt="غير المسددين لشهر "+MONTHS[+V.month.slice(5)-1]+" "+V.month.slice(0,4)+":\n"+(names.join("\n")||"لا أحد"); copyText(txt,"تم نسخ القائمة"); };
+ACT.selunpaid=()=>{ V.sel=new Set(L.subscribers.filter(s=>s.active&&isDue(s,V.month)&&s.currency===V.mcur&&!monthlyMov(L,s.id,V.month)).map(s=>s.id)); render(); };
+ACT.copyunpaid=()=>{ const names=L.subscribers.filter(s=>s.active&&isDue(s,V.month)&&s.currency===V.mcur&&!monthlyMov(L,s.id,V.month)).map(s=>"• "+s.name+" — "+money(s.amount,s.currency)); const txt="غير المسددين لشهر "+MONTHS[+V.month.slice(5)-1]+" "+V.month.slice(0,4)+":\n"+(names.join("\n")||"لا أحد"); copyText(txt,"تم نسخ القائمة"); };
 function copyText(txt,msg){ if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(()=>toast(msg),()=>fallbackCopy(txt,msg)); else fallbackCopy(txt,msg); }
 function fallbackCopy(txt,msg){ const t=document.createElement("textarea"); t.value=txt; document.body.appendChild(t); t.select(); try{ document.execCommand("copy"); toast(msg); }catch(e){ toast("تعذر النسخ"); } t.remove(); }
 ACT.addsub=()=>subForm({currency:V.mcur});
 ACT.editsub=d=>subForm(L.subscribers.find(s=>s.id===d.id));
 function subForm(s){
   const edit=!!s.id;
-  form({title:edit?"تعديل مشترك":"إضافة مشترك",fields:[{k:"name",label:"الاسم",val:s.name||""},{k:"category",label:"بند الاشتراك",val:s.category||"اشتراك شهري",list:catList()},{k:"amount",label:"المبلغ الشهري",type:"money",val:edit?money2input(s.amount,s.currency):"",half:true},{k:"currency",label:"العملة",type:"select",opts:curOpts(),val:s.currency||orgCur(),half:true},{k:"active",label:"مشترك نشط",type:"check",val:edit?s.active:true}],
-    submit:v=>{ const c=cur(v.currency).code; const nl=opSaveSubscriber(L,{id:s.id,name:v.name,category:v.category,amount:parseMoney(v.amount,c),currency:c,active:v.active}); closeModal(); commit(nl,"تم حفظ المشترك"); }});
+  form({title:edit?"تعديل مشترك":"إضافة مشترك",fields:[{k:"name",label:"الاسم",val:s.name||""},{k:"category",label:"بند الاشتراك",val:s.category||"اشتراك شهري",list:catList()},{k:"amount",label:"المبلغ الشهري",type:"money",val:edit?money2input(s.amount,s.currency):"",half:true},{k:"currency",label:"العملة",type:"select",opts:curOpts(),val:s.currency||orgCur(),half:true},{k:"period",label:"دورية الاشتراك",type:"select",opts:[["monthly","شهري"],["quarterly","ربع سنوي"],["yearly","سنوي"]],val:s.period||"monthly",half:true},{k:"startMonth",label:"أول شهر استحقاق",type:"month",val:s.startMonth||thisMonth(),half:true,show:v=>v.period!=="monthly"},{k:"phone",label:"رقم الهاتف / واتساب",val:s.phone||"",half:true},{k:"family",label:"الأسرة",val:s.family||"",half:true},{k:"notes",label:"ملاحظات",val:s.notes||""},{k:"active",label:"مشترك نشط",type:"check",val:edit?s.active:true}],
+    submit:v=>{ const c=cur(v.currency).code; const nl=opSaveSubscriber(L,{id:s.id,name:v.name,category:v.category,amount:parseMoney(v.amount,c),currency:c,active:v.active,period:v.period,startMonth:v.period==="monthly"?"":v.startMonth,phone:v.phone.trim(),family:v.family.trim(),notes:v.notes.trim()}); closeModal(); commit(nl,"تم حفظ المشترك"); }});
 }
 ACT.subpay=d=>{
   const s=L.subscribers.find(x=>x.id===d.id), m=V.month, mv=monthlyMov(L,s.id,m), c=s.currency;
@@ -307,7 +310,7 @@ function payForm(list,m){
 /* ---- reports ---- */
 function reportsView(){
   const K=V.repKind, q=V.repQ||defaultQ(K);
-  const kinds=[["cash","حركة الأموال"],["bal","أرصدة الحسابات"],["inv","المستحقات"],["mon","اشتراكات شهر"],["year","اشتراكات سنة"]];
+  const kinds=[["cash","حركة الأموال"],["bal","أرصدة الحسابات"],["inv","المستحقات"],["mon","اشتراكات شهر"],["year","اشتراكات سنة"]].concat(window.EXTRA_KINDS||[]);
   let h='<h1>التقارير</h1><div class="btns">'+kinds.map(k=>'<button class="btn '+(K===k[0]?"":"sec")+' sm" data-act="repkind" data-k="'+k[0]+'">'+k[1]+'</button>').join("")+'</div><div class="card"><div class="two">';
   const sel=(id,opts,val,label)=>'<div class="field"><label>'+label+'</label><select id="'+id+'">'+opts.map(o=>'<option value="'+esc(o[0])+'"'+(String(o[0])===String(val)?" selected":"")+'>'+esc(o[1])+'</option>').join("")+'</select></div>';
   const inp=(id,type,val,label,list)=>'<div class="field"><label>'+label+'</label><input id="'+id+'" type="'+type+'" value="'+esc(val||"")+'"'+(list?' list="dl_'+id+'"':"")+'>'+(list?'<datalist id="dl_'+id+'">'+list.map(x=>'<option value="'+esc(x)+'">').join("")+'</datalist>':"")+'</div>';
@@ -316,10 +319,11 @@ function reportsView(){
   if(K==="inv") h+=sel("rq_kind",[["","الكل"],["receivable","للمنشأة"],["payable","على المنشأة"]],q.kind,"النوع")+sel("rq_status",[["","كل الحالات"]].concat(["غير مسدد","مسدد جزئيًا","متأخر","مسدد"].map(x=>[x,x])),q.status,"الحالة");
   if(K==="mon") h+=inp("rq_month","month",q.month,"الشهر")+sel("rq_cur",curOpts().filter(o=>usedCurrencies().includes(o[0])||L.subscribers.some(s=>s.currency===o[0])),q.currency||orgCur(),"العملة");
   if(K==="year") h+=inp("rq_year","number",q.year,"السنة")+sel("rq_cur",curOpts().filter(o=>usedCurrencies().includes(o[0])||L.subscribers.some(s=>s.currency===o[0])),q.currency||orgCur(),"العملة");
+  if(window.extraRepForm) h+=extraRepForm(K,q,inp,sel);
   h+='</div><div class="btns"><button class="btn" id="repRun">عرض التقرير</button></div><div class="err" id="repErr"></div></div><div id="repOut">'+(V.rep?repHtml(V.rep):"")+'</div>';
   return h;
 }
-function defaultQ(K){ const t=today(); return ({cash:{from:t.slice(0,8)+"01",to:t,grouping:"detail"},bal:{to:t},inv:{},mon:{month:thisMonth()},year:{year:t.slice(0,4)}})[K]; }
+function defaultQ(K){ const t=today(); return (window.EXTRA_Q&&EXTRA_Q(K))||({cash:{from:t.slice(0,8)+"01",to:t,grouping:"detail"},bal:{to:t},inv:{},mon:{month:thisMonth()},year:{year:t.slice(0,4)}})[K]; }
 ACT.repkind=d=>{ V.repKind=d.k; V.repQ=null; V.rep=null; render(); };
 function bindReports(){ const b=$("#repRun"); if(!b) return; b.onclick=()=>{ const g=id=>{const e=$("#"+id);return e?e.value:"";}; const K=V.repKind; try{
   let R,q;
@@ -328,6 +332,7 @@ function bindReports(){ const b=$("#repRun"); if(!b) return; b.onclick=()=>{ con
   if(K==="inv"){ q={kind:g("rq_kind"),status:g("rq_status")}; R=repInvoices(L,q); }
   if(K==="mon"){ q={month:g("rq_month"),currency:g("rq_cur")}; if(!q.month) throw new Error("اختر الشهر"); R=repMonthly(L,q.month,q.currency); }
   if(K==="year"){ q={year:g("rq_year"),currency:g("rq_cur")}; if(!/^\d{4}$/.test(q.year)) throw new Error("اكتب السنة"); R=repMonthlyYear(L,q.year,q.currency); }
+  if(window.extraRepRun&&!R){ const x=extraRepRun(K,g); if(x){ R=x.R; q=x.q; } }
   V.repQ=q; V.rep=R; $("#repErr").textContent=""; $("#repOut").innerHTML=repHtml(R);
  }catch(e){ $("#repErr").textContent=e.message; } }; }
 function cellText(v,col,R){ if(typeof v==="number"){ return col[1]===2?AR(v):fmtNum(v,R.digits===undefined?2:R.digits); } return esc(v==null?"":(/^\d{4}-\d{2}-\d{2}$/.test(v)?dshow(v):v)); }
@@ -336,7 +341,7 @@ function tableHtml(R){
   const showTot=R.title.indexOf("حركة الأموال")>=0&&R.cols.length===9;
   return '<table><thead><tr>'+R.cols.map(c=>'<th class="'+(c[1]?"n":"")+'">'+esc(c[0])+'</th>').join("")+'</tr></thead><tbody>'+(R.rows.map(r=>'<tr>'+r.map((v,i)=>'<td class="'+(R.cols[i][1]?"n":"")+'">'+cellText(v,R.cols[i],R)+'</td>').join("")+'</tr>').join("")||'<tr><td colspan="'+R.cols.length+'" class="empty">لا توجد بيانات</td></tr>')+'</tbody>'+(showTot?'<tfoot><tr>'+R.cols.map((c,i)=>'<td class="'+(c[1]?"n":"")+'">'+(i===0?"الإجمالي":c[1]===1?fmtNum(tot[i],R.digits):"")+'</td>').join("")+'</tr></tfoot>':"")+'</table>';
 }
-function repHtml(R){ return '<div class="card"><h2 style="margin-top:0">'+esc(R.title)+'</h2><div class="mute" style="font-size:13.5px">'+R.sub.map(esc).join("<br>")+'</div><div class="sum">'+R.summary.map(s=>'<span>'+esc(s)+'</span>').join("")+'</div><div class="btns"><button class="btn sm" data-act="repxlsx">تصدير Excel</button><button class="btn sec sm" data-act="repprint">طباعة / PDF</button></div></div><div class="tbl">'+tableHtml(R)+'</div>'; }
+function repHtml(R){ return '<div class="card"><h2 style="margin-top:0">'+esc(R.title)+'</h2><div class="mute" style="font-size:13.5px">'+R.sub.map(esc).join("<br>")+'</div><div class="sum">'+R.summary.map(s=>'<span>'+esc(s)+'</span>').join("")+'</div><div class="btns"><button class="btn sm" data-act="repxlsx">تصدير Excel</button><button class="btn sec sm" data-act="repcsv">تصدير CSV</button><button class="btn sec sm" data-act="repprint">PDF / طباعة</button><button class="btn sec sm" data-act="repwa">مشاركة واتساب</button></div></div>'+(R.chart&&window.chartHtml?chartHtml(R):"")+'<div class="tbl">'+tableHtml(R)+'</div>'; }
 function download(name,bytes,type){ const b=new Blob([bytes],{type}); const a=document.createElement("a"); a.href=URL.createObjectURL(b); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1500); }
 const XLSX_T="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 ACT.repxlsx=()=>{ if(!V.rep) return; download("Titanium-"+V.rep.title.replace(/[\\\/:*?"<>|\s]+/g,"-")+"-"+today()+".xlsx",xlsxBook([reportToSheet(V.rep)]),XLSX_T); toast("تم إنشاء ملف Excel"); };
@@ -354,7 +359,7 @@ function settingsView(){
   '<div class="card"><h2 style="margin-top:0">المزامنة بين الأجهزة</h2>'+(cfg?'<p>'+ICONS.ok+' هذا الجهاز مربوط. بياناتك محفوظة في حساب Google الخاص بك وتتزامن تلقائيًا بين هاتفك وكمبيوترك.</p><p class="mute" style="font-size:13.5px">'+(syncErr?"آخر خطأ: "+esc(syncErr)+"<br>":"")+(lastOk?"آخر مزامنة: "+new Date(lastOk).toLocaleTimeString("ar-EG"):"")+'</p><div class="btns"><button class="btn" data-act="syncnow">مزامنة الآن</button><button class="btn" data-act="mkpair">كود ربط جهاز جديد</button><button class="btn sec" data-act="sharelink">نسخ رابطي الخاص (احتياطي)</button></div><p class="mute" style="font-size:13px">الرابط الخاص يفتح بياناتك — لا ترسله لأحد غيرك.</p>':'<p>'+ICONS.warn+' غير مربوط. افتح رابطك الخاص على هذا الجهاز مرة واحدة.</p>')+'</div>'+
   '<div class="card"><h2 style="margin-top:0">بيانات المنشأة</h2><div><b>'+esc(o.name)+'</b><br><span class="mute">'+esc(o.activity)+" · العملة "+esc(o.currency)+'</span></div><div class="btns"><button class="btn" data-act="editorg">تعديل بيانات المنشأة</button></div></div>'+
   '<div class="card"><h2 style="margin-top:0">البيانات والنسخ الاحتياطي</h2><div class="btns"><button class="btn" data-act="import">استيراد (ledger.json من ويندوز أو نسخة احتياطية)</button><button class="btn sec" data-act="exportxlsx">تصدير كل البيانات Excel</button><button class="btn sec" data-act="exportjson">نسخة احتياطية JSON</button></div><p class="mute" style="font-size:13px">تُحفظ نسخة يومية تلقائية في Google Drive داخل مجلد Titanium-backups (آخر ٦٠ يومًا).</p></div>'+
-  '<div class="card"><small class="mute">Titanium 2.0 (نسخة الويب) · يعمل بدون إنترنت ويزامن عند الاتصال</small></div>';
+  (window.featSettings?featSettings():'')+'<div class="card"><small class="mute">Titanium 2.0 (نسخة الويب) · يعمل بدون إنترنت ويزامن عند الاتصال</small></div>';
 }
 ACT.syncnow=()=>{ toast("جارٍ المزامنة..."); sync(); };
 ACT.sharelink=()=>{ if(!cfg) return; const link=privateLink(); if(navigator.share){ navigator.share({title:"Titanium",text:"رابط Titanium الخاص",url:link}).catch(()=>copyText(link,"تم نسخ الرابط الخاص")); } else copyText(link,"تم نسخ الرابط الخاص"); };
@@ -367,6 +372,7 @@ function pickFile(accept,fn){ const i=document.createElement("input"); i.type="f
 function imgToPng(file){ return new Promise((res,rej)=>{ const im=new Image(); im.onload=()=>{ const s=Math.min(1,400/Math.max(im.width,im.height)); const c=document.createElement("canvas"); c.width=Math.round(im.width*s); c.height=Math.round(im.height*s); c.getContext("2d").drawImage(im,0,0,c.width,c.height); res(c.toDataURL("image/png")); }; im.onerror=()=>rej(new Error("صورة غير صالحة")); im.src=URL.createObjectURL(file); }); }
 ACT.import=()=>pickFile(".json,application/json",async f=>{
   const txt=await f.text(); let j; try{ j=JSON.parse(txt.replace(/^\uFEFF/,"")); }catch(e){ throw new Error("الملف ليس بصيغة JSON صحيحة"); }
+  if(j&&j.data&&j.data.accounts&&j.data.deleted) j=j.data;
   const inc=(j.deleted&&j.accounts)?normalize(j):fromDesktop(j);
   if(!inc.accounts.length&&!inc.transactions.length) throw new Error("الملف لا يحتوي بيانات");
   const msg="سيُستورد: "+AR(inc.accounts.length)+" حساب، "+AR(inc.transactions.length)+" حركة، "+AR(inc.invoices.length)+" مستحق، "+AR(inc.subscribers.length)+" مشترك. "+(L.organization?"سيُدمج مع البيانات الحالية بدون حذف شيء.":"");
