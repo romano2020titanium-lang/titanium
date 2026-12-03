@@ -53,7 +53,7 @@ function commit(next,msg){ L=normalize(next); L._u=Date.now(); meta.dirty=true; 
 function mutate(fn,msg){ commit(fn(L),msg); }
 
 /* ---- sync ---- */
-let syncing=false, again=false, syncT=null, lastOk=null, syncErr="";
+let syncing=false, again=false, syncT=null, lastOk=null, syncErr="", inboxMeta=null;
 function setStatus(s,txt){ const b=$("#syncBtn"); b.className="sync "+s; $("#syncTxt").textContent=txt; }
 function statusIdle(){ if(!cfg){ setStatus("off","غير مربوط"); return; } if(!navigator.onLine){ setStatus("off",meta.dirty?"غير متصل — بانتظار المزامنة":"غير متصل"); return; } if(meta.dirty) setStatus("busy","بانتظار المزامنة"); else setStatus("ok",lastOk?"تمت المزامنة":"متزامن"); }
 function scheduleSync(){ clearTimeout(syncT); syncT=setTimeout(()=>sync(),1200); statusIdle(); }
@@ -67,6 +67,7 @@ async function sync(){
   try{
     for(let i=0;i<5;i++){
       const r=await remoteGet(); const rd=r.data?normalize(r.data):null;
+      { const had=!!inboxMeta; inboxMeta=r.inbox||null; if(had!==!!inboxMeta) render(); }
       const merged=rd?mergeLedgers(L,rd):L;
       if(!sameLedger(merged,L)){ L=normalize(merged); save(); render(); }
       const hasContent=!!L.organization||L.accounts.length>0;
@@ -121,7 +122,7 @@ function render(){
   renderNav(); $("#orgName").textContent=(L.organization&&L.organization.name)||"الإدارة المالية";
   const v=$("#view");
   const bn=$("#banner");
-  if(!cfg){ bn.hidden=false; bn.innerHTML=ICONS.warn+" هذا الجهاز غير مربوط بالمزامنة. افتح <b>رابطك الخاص</b> الذي وصلك مرة واحدة على هذا الجهاز لتتزامن بياناتك مع باقي أجهزتك، أو اربط الجهاز بكود من جهاز مربوط.<div class=\"btns\" style=\"margin-top:10px\"><button class=\"btn sm\" data-act=\"pairenter\">ربط بكود من ٦ أرقام</button></div>"; } else bn.hidden=true;
+  if(!cfg){ bn.hidden=false; bn.innerHTML=ICONS.warn+" هذا الجهاز غير مربوط بالمزامنة. افتح <b>رابطك الخاص</b> الذي وصلك مرة واحدة على هذا الجهاز لتتزامن بياناتك مع باقي أجهزتك، أو اربط الجهاز بكود من جهاز مربوط.<div class=\"btns\" style=\"margin-top:10px\"><button class=\"btn sm\" data-act=\"pairenter\">ربط بكود من ٦ أرقام</button></div>"; } else if(inboxMeta&&!L.organization&&!L.accounts.length){ bn.hidden=false; bn.innerHTML=ICONS.ok+" وصلت بيانات من برنامج الكمبيوتر. استيراد بيانات الكمبيوتر؟<div class=\"btns\" style=\"margin-top:10px\"><button class=\"btn sm\" data-act=\"inboximport\">استيراد بيانات الكمبيوتر</button></div>"; } else bn.hidden=true;
   if(!L.organization){ v.innerHTML=setupView(); return; }
   v.innerHTML=({home:homeView,moves:movesView,accounts:accountsView,invoices:invoicesView,monthly:monthlyView,reports:reportsView,settings:settingsView}[V.page]||homeView)()+sign();
   if(V.page==="reports") bindReports();
@@ -394,4 +395,18 @@ ACT.pairenter=()=>{
     if(!j.ok||!j.token) throw new Error(j.error==="expired"?"انتهت صلاحية الكود. أنشئ كودًا جديدًا":j.error==="nocode"?"لا يوجد كود فعّال. أنشئ كودًا جديدًا من الجهاز المربوط":"الكود غير صحيح");
     cfg={url:EXEC_URL,token:j.token}; writeJSON(CFG,cfg); closeModal(); toast("تم ربط الجهاز"); render(); sync();
   }},{label:"إلغاء",cls:"sec",fn:closeModal}]);
+};
+
+/* ---- import from Windows inbox ---- */
+ACT.inboximport=async()=>{
+  if(!cfg) return;
+  toast("جارٍ تحميل البيانات...");
+  try{
+    const r=await fetch(cfg.url+"?token="+encodeURIComponent(cfg.token)+"&inbox=1",{redirect:"follow"}); const j=await r.json();
+    if(!j.ok||!j.inbox||!j.inbox.ledger) throw new Error("لا توجد بيانات واردة");
+    const inc=fromDesktop(JSON.parse(String(j.inbox.ledger).replace(/^\uFEFF/,"")));
+    if(!inc.accounts.length&&!inc.transactions.length) throw new Error("الملف لا يحتوي بيانات");
+    const merged=L.organization||L.accounts.length?mergeLedgers(L,inc):inc; if(!merged.organization&&inc.organization) merged.organization=inc.organization;
+    inboxMeta=null; commit(merged,"تم استيراد بيانات الكمبيوتر");
+  }catch(e){ toast(e.message||"تعذر الاستيراد"); }
 };
