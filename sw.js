@@ -1,5 +1,5 @@
-const V="titanium-v28";
-const FILES=["./","index.html","style.css","lib.js","app.js","feat1.js","feat2.js","feat3.js","feat4.js","feat5.js","feat6.js","privacy.html","manifest.webmanifest","icon.svg","Mizan.Assets.Cairo-Regular.ttf","Mizan.Assets.Cairo-SemiBold.ttf","Mizan.Assets.Cairo-Bold.ttf"];
+const V="titanium-v29";
+const FILES=["./","index.html","style.css","lib.js","app.js","feat1.js","feat2.js","feat3.js","feat4.js","feat5.js","feat7.js","feat6.js","privacy.html","manifest.webmanifest","icon.svg","Mizan.Assets.Cairo-Regular.ttf","Mizan.Assets.Cairo-SemiBold.ttf","Mizan.Assets.Cairo-Bold.ttf"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:"reload"})))).then(()=>self.skipWaiting()))});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==V).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 /* network first: always the newest build when online, cached copy only when offline */
