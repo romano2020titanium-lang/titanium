@@ -2,6 +2,7 @@ const SV=(p)=>'<svg class="ic" viewBox="0 0 24 24" width="1em" height="1em" fill
 const ICONS={home:SV('<path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/>'),moves:SV('<path d="M7 4L3 8l4 4"/><path d="M3 8h14"/><path d="M17 12l4 4-4 4"/><path d="M21 16H7"/>'),monthly:SV('<rect x="3" y="4" width="18" height="17" rx="3"/><path d="M8 2v4M16 2v4M3 10h18"/><path d="M8.5 15.5l2.2 2.2 4.3-4.4"/>'),invoices:SV('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>'),accounts:SV('<path d="M3 10l9-6 9 6"/><path d="M5 10v8M10 10v8M14 10v8M19 10v8M3 20h18"/>'),reports:SV('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),settings:SV('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>'),more:SV('<path d="M4 6h16M4 12h16M4 18h16"/>'),down:SV('<path d="M12 4v14"/><path d="M6 13l6 6 6-6"/>'),up:SV('<path d="M12 20V6"/><path d="M6 11l6-6 6 6"/>'),swap:SV('<path d="M7 4L3 8l4 4"/><path d="M3 8h14"/><path d="M17 12l4 4-4 4"/><path d="M21 16H7"/>'),cash:SV('<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.8"/>'),bank:SV('<path d="M3 10l9-6 9 6"/><path d="M5 10v8M10 10v8M14 10v8M19 10v8M3 20h18"/>'),wallet:SV('<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/>'),edit:SV('<path d="M4 20h4L19 9l-4-4L4 16z"/>'),warn:SV('<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>'),ok:SV('<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/>')};
 'use strict';
 /* Titanium web UI + sync */
+const EXEC_URL="https://script.google.com/macros/s/AKfycbx5NzS1qisS3j2lBBljvmy_6aYUwEfBQDlArEiwpFBh8I0nouAgnrKP5BzB8teZDPQY/exec";
 const KEY="tit_data_v1", META="tit_meta_v1", CFG="tit_sync_cfg_v1", THEME="tit_theme";
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 let L=normalize(readJSON(KEY)), meta=readJSON(META)||{rev:0,dirty:false}, cfg=readJSON(CFG);
@@ -17,7 +18,7 @@ function save(){ try{ writeJSON(KEY,L); writeJSON(META,meta); }catch(e){ toast("
 })();
 
 /* ---- toast / modal ---- */
-let toastT; function toast(m){ const t=$("#toast"); t.textContent=m; t.hidden=false; document.body.classList.add("toasting"); clearTimeout(toastT); toastT=setTimeout(()=>{t.hidden=true;document.body.classList.remove("toasting");},2600); }
+let toastT; function toast(m){ const t=$("#toast"); t.textContent=m; t.hidden=false; document.body.classList.add("toasting"); setTimeout(()=>window.scrollBy({top:80,behavior:"smooth"}),30); clearTimeout(toastT); toastT=setTimeout(()=>{t.hidden=true;document.body.classList.remove("toasting");},2600); }
 function closeModal(){ $("#modalRoot").innerHTML=""; }
 function modal(title,body,buttons){
   const root=$("#modalRoot"); root.innerHTML='<div class="back"><div class="sheet"><h3>'+esc(title)+'</h3><div id="mBody">'+body+'</div><div class="err" id="mErr"></div><div class="btns" id="mBtns"></div></div></div>';
@@ -120,7 +121,7 @@ function render(){
   renderNav(); $("#orgName").textContent=(L.organization&&L.organization.name)||"الإدارة المالية";
   const v=$("#view");
   const bn=$("#banner");
-  if(!cfg){ bn.hidden=false; bn.innerHTML=ICONS.warn+" هذا الجهاز غير مربوط بالمزامنة. افتح <b>رابطك الخاص</b> الذي وصلك مرة واحدة على هذا الجهاز لتتزامن بياناتك مع باقي أجهزتك."; } else bn.hidden=true;
+  if(!cfg){ bn.hidden=false; bn.innerHTML=ICONS.warn+" هذا الجهاز غير مربوط بالمزامنة. افتح <b>رابطك الخاص</b> الذي وصلك مرة واحدة على هذا الجهاز لتتزامن بياناتك مع باقي أجهزتك، أو اربط الجهاز بكود من جهاز مربوط.<div class=\"btns\" style=\"margin-top:10px\"><button class=\"btn sm\" data-act=\"pairenter\">ربط بكود من ٦ أرقام</button></div>"; } else bn.hidden=true;
   if(!L.organization){ v.innerHTML=setupView(); return; }
   v.innerHTML=({home:homeView,moves:movesView,accounts:accountsView,invoices:invoicesView,monthly:monthlyView,reports:reportsView,settings:settingsView}[V.page]||homeView)()+sign();
   if(V.page==="reports") bindReports();
@@ -128,7 +129,7 @@ function render(){
 
 /* ---- setup ---- */
 function setupView(){
-  return '<h1>أهلاً بك في Titanium</h1><div class="card"><p>ابدأ بإدخال بيانات المنشأة وأول حساب مالي، أو استورد بياناتك من برنامج الويندوز.</p><div class="btns"><button class="btn" data-act="setup">إعداد جديد</button><button class="btn sec" data-act="import">استيراد من برنامج الويندوز</button></div></div><div class="card mute" style="font-size:14px">إذا كانت هذه بياناتك موجودة على جهاز آخر ومربوط، افتح رابطك الخاص هنا وستظهر البيانات تلقائيًا.</div>';
+  return '<h1>أهلاً بك في Titanium</h1><div class="card"><p>ابدأ بإدخال بيانات المنشأة وأول حساب مالي، أو استورد بياناتك من برنامج الويندوز.</p><div class="btns"><button class="btn" data-act="setup">إعداد جديد</button><button class="btn sec" data-act="import">استيراد من برنامج الويندوز</button></div></div><div class="card"><p style="margin-top:0">هل عندك بيانات على جهاز آخر مربوط؟ اربط هذا الجهاز بكود من ٦ أرقام.</p><div class="btns"><button class="btn sec" data-act="pairenter">ربط بكود</button></div></div><div class="card mute" style="font-size:14px">إذا كانت هذه بياناتك موجودة على جهاز آخر ومربوط، افتح رابطك الخاص هنا وستظهر البيانات تلقائيًا.</div>';
 }
 ACT.setup=()=>form({title:"إعداد المنشأة",fields:[
   {k:"name",label:"اسم المنشأة",val:""},{k:"activity",label:"النشاط",val:""},{k:"currency",label:"العملة الافتراضية",type:"select",opts:curOpts(),val:"EGP"},
@@ -345,7 +346,7 @@ ACT.repprint=()=>{ if(!V.rep) return; $("#printArea").innerHTML=printHtml(V.rep)
 function settingsView(){
   const o=L.organization;
   return '<h1>الإعدادات</h1>'+
-  '<div class="card"><h2 style="margin-top:0">المزامنة بين الأجهزة</h2>'+(cfg?'<p>'+ICONS.ok+' هذا الجهاز مربوط. بياناتك محفوظة في حساب Google الخاص بك وتتزامن تلقائيًا بين هاتفك وكمبيوترك.</p><p class="mute" style="font-size:13.5px">'+(syncErr?"آخر خطأ: "+esc(syncErr)+"<br>":"")+(lastOk?"آخر مزامنة: "+new Date(lastOk).toLocaleTimeString("ar-EG"):"")+'</p><div class="btns"><button class="btn" data-act="syncnow">مزامنة الآن</button><button class="btn sec" data-act="sharelink">نسخ رابطي الخاص لجهاز آخر</button></div><p class="mute" style="font-size:13px">الرابط الخاص يفتح بياناتك — لا ترسله لأحد غيرك.</p>':'<p>'+ICONS.warn+' غير مربوط. افتح رابطك الخاص على هذا الجهاز مرة واحدة.</p>')+'</div>'+
+  '<div class="card"><h2 style="margin-top:0">المزامنة بين الأجهزة</h2>'+(cfg?'<p>'+ICONS.ok+' هذا الجهاز مربوط. بياناتك محفوظة في حساب Google الخاص بك وتتزامن تلقائيًا بين هاتفك وكمبيوترك.</p><p class="mute" style="font-size:13.5px">'+(syncErr?"آخر خطأ: "+esc(syncErr)+"<br>":"")+(lastOk?"آخر مزامنة: "+new Date(lastOk).toLocaleTimeString("ar-EG"):"")+'</p><div class="btns"><button class="btn" data-act="syncnow">مزامنة الآن</button><button class="btn" data-act="mkpair">كود ربط جهاز جديد</button><button class="btn sec" data-act="sharelink">نسخ رابطي الخاص (احتياطي)</button></div><p class="mute" style="font-size:13px">الرابط الخاص يفتح بياناتك — لا ترسله لأحد غيرك.</p>':'<p>'+ICONS.warn+' غير مربوط. افتح رابطك الخاص على هذا الجهاز مرة واحدة.</p>')+'</div>'+
   '<div class="card"><h2 style="margin-top:0">بيانات المنشأة</h2><div><b>'+esc(o.name)+'</b><br><span class="mute">'+esc(o.activity)+" · العملة "+esc(o.currency)+'</span></div><div class="btns"><button class="btn" data-act="editorg">تعديل بيانات المنشأة</button></div></div>'+
   '<div class="card"><h2 style="margin-top:0">البيانات والنسخ الاحتياطي</h2><div class="btns"><button class="btn" data-act="import">استيراد (ledger.json من ويندوز أو نسخة احتياطية)</button><button class="btn sec" data-act="exportxlsx">تصدير كل البيانات Excel</button><button class="btn sec" data-act="exportjson">نسخة احتياطية JSON</button></div><p class="mute" style="font-size:13px">تُحفظ نسخة يومية تلقائية في Google Drive داخل مجلد Titanium-backups (آخر ٦٠ يومًا).</p></div>'+
   '<div class="card"><small class="mute">Titanium 2.0 (نسخة الويب) · يعمل بدون إنترنت ويزامن عند الاتصال</small></div>';
@@ -374,3 +375,23 @@ if("serviceWorker" in navigator){ const had=!!navigator.serviceWorker.controller
 statusIdle(); render();
 if(cfg){ sync(); }
 window.__tit={get L(){return L}, sync, get cfg(){return cfg}};
+
+/* ---- one-time pairing code ---- */
+ACT.mkpair=async()=>{
+  if(!cfg) return toast("اربط هذا الجهاز أولًا");
+  toast("جارٍ إنشاء الكود...");
+  try{
+    const r=await fetch(cfg.url,{method:"POST",redirect:"follow",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({token:cfg.token,action:"mkpair"})});
+    const j=await r.json(); if(!j.ok||!j.code) throw new Error("تعذر إنشاء الكود");
+    modal("كود ربط جهاز جديد",'<p style="line-height:1.9">افتح الرابط العام للتطبيق على الجهاز الجديد، واضغط <b>ربط بكود</b>، ثم اكتب هذا الكود:</p><div style="font-size:42px;font-weight:700;letter-spacing:8px;text-align:center;direction:ltr;margin:14px 0;color:var(--acc)">'+AR(j.code)+'</div><p class="mute" style="font-size:14px;line-height:1.8">يصلح مرة واحدة فقط ولمدة ١٠ دقائق. لا ترسله لأحد غيرك.</p>',[{label:"تم",fn:closeModal}]);
+  }catch(e){ toast(e.message||"تعذر إنشاء الكود"); }
+};
+ACT.pairenter=()=>{
+  modal("ربط بكود",'<p style="line-height:1.9">اكتب الكود المكوّن من ٦ أرقام الظاهر على جهازك المربوط (الإعدادات ثم "كود ربط جهاز جديد").</p><div class="field"><input id="pc" inputmode="numeric" maxlength="6" dir="ltr" autocomplete="one-time-code" placeholder="000000" style="text-align:center;font-size:28px;letter-spacing:8px"></div><div id="mErr2" class="err"></div>',[{label:"ربط",fn:async()=>{
+    const code=String($("#pc").value).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/\D/g,"");
+    if(code.length!==6) throw new Error("اكتب ٦ أرقام");
+    let j; try{ const r=await fetch(EXEC_URL+"?pair="+code,{redirect:"follow"}); j=await r.json(); }catch(e){ throw new Error("تعذر الاتصال. تأكد من الإنترنت وحاول مرة أخرى"); }
+    if(!j.ok||!j.token) throw new Error(j.error==="expired"?"انتهت صلاحية الكود. أنشئ كودًا جديدًا":j.error==="nocode"?"لا يوجد كود فعّال. أنشئ كودًا جديدًا من الجهاز المربوط":"الكود غير صحيح");
+    cfg={url:EXEC_URL,token:j.token}; writeJSON(CFG,cfg); closeModal(); toast("تم ربط الجهاز"); render(); sync();
+  }},{label:"إلغاء",cls:"sec",fn:closeModal}]);
+};

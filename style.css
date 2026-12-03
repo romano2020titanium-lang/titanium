@@ -88,3 +88,10 @@ tfoot td{font-weight:700;background:var(--card2)}
  #printArea .sum span{background:#fff;border:1px solid #999;color:#000}
  @page{size:A4;margin:12mm}
 }
+
+input[type=checkbox]{-webkit-appearance:none;appearance:none;width:26px;height:26px;border:2px solid var(--mute);border-radius:8px;background:transparent;cursor:pointer;flex:none;margin:0;display:inline-grid;place-content:center;vertical-align:middle}
+input[type=checkbox]:checked{background:var(--acc);border-color:var(--acc)}
+input[type=checkbox]:checked::after{content:"";width:6px;height:12px;border:solid var(--bg);border-width:0 3px 3px 0;transform:rotate(45deg) translate(-1px,-1px)}
+input[type=checkbox]:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+body.toasting #view{padding-bottom:170px}
+.err{color:var(--bad,#ff8a80);min-height:1.2em}
