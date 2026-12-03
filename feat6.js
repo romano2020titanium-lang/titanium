@@ -64,12 +64,14 @@
   }
 
   function vsBest(q) {
-    const qn = nm(q);
+    const qn = nm(q), qa = alNorm(nm(q));
     if (!qn) return "";
     let pool = [];
     try { pool = partyList().concat(catList()); } catch (e) { pool = []; }
-    const hit = pool.find(p => nm(p) === qn) || pool.find(p => nm(p).indexOf(qn) === 0) ||
-      pool.find(p => nm(p).indexOf(qn) >= 0) || pool.find(p => qn.indexOf(nm(p)) >= 0 && nm(p).length > 2);
+    const hit = pool.find(p => nm(p) === qn) || pool.find(p => alNorm(nm(p)) === qa) ||
+      pool.find(p => nm(p).indexOf(qn) === 0) || pool.find(p => alNorm(nm(p)).indexOf(qa) === 0) ||
+      pool.find(p => nm(p).indexOf(qn) >= 0) || pool.find(p => alNorm(nm(p)).indexOf(qa) >= 0) ||
+      pool.find(p => qn.indexOf(nm(p)) >= 0 && nm(p).length > 2);
     return hit || q;
   }
 
@@ -131,13 +133,36 @@
     try { rec.start(); } catch (e) { toast("الميكروفون غير متاح"); }
   };
 
-  const _movesView = movesView;
+  /* مطابقة تتجاهل «ال» في أول الكلمة على الطرفين — تُستخدم في البحث المكتوب والصوت */
+  function alNorm(s) {
+    return String(s || "").toLowerCase().split(/\s+/).map(w => w.replace(/^ال/, "")).join(" ").trim();
+  }
+
+  function mvHit(tx, q) {
+    const a = alNorm(q);
+    if (!a) return true;
+    return alNorm((tx.party || "") + " " + (tx.category || "") + " " + (tx.note || "")).indexOf(a) >= 0;
+  }
+
   movesView = function () {
-    let h = _movesView();
-    h = h.replace('data-act="addmovvoice">تسجيل بالصوت</button>',
-      'data-act="addmovvoice">تسجيل بالصوت</button><button class="btn sec" data-act="voicesearch">' +
-      (ICONS.mic || "🎤") + " بحث بالصوت</button>");
-    return h;
+    const f = V.mvF;
+    const q = String(f.q || "").trim();
+    let rows = L.transactions.slice().sort(cmpMov);
+    rows = rows.filter(e => (!f.type || e.type === f.type) && (!f.acc || e.accountId === f.acc || e.toAccountId === f.acc) &&
+      (!f.from || e.date >= f.from) && (!f.to || e.date <= f.to) && mvHit(e, q));
+    const shown = rows.slice(0, 200);
+    return '<h1>الحركات المالية</h1><div class="btns"><button class="btn" data-act="addmov" data-t="income">+ أموال واردة</button>' +
+      '<button class="btn sec" data-act="addmov" data-t="expense">− دفع أموال</button>' +
+      '<button class="btn sec" data-act="addmov" data-t="transfer">⇄ تحويل</button>' +
+      '<button class="btn sec" data-act="addmovvoice">تسجيل بالصوت</button>' +
+      '<button class="btn sec" data-act="voicesearch">' + (ICONS.mic || "🎤") + ' بحث بالصوت</button></div>' +
+      '<div class="bar"><input id="mvq" placeholder="بحث بالاسم أو البند" value="' + esc(f.q) + '"><select id="mvt"><option value="">كل الأنواع</option>' +
+      Object.entries(TYPE_NAME).map(([k, v]) => '<option value="' + k + '"' + (f.type === k ? " selected" : "") + ">" + v + "</option>").join("") +
+      '</select><select id="mva"><option value="">كل الحسابات</option>' +
+      accOpts().map(o => '<option value="' + o[0] + '"' + (f.acc === o[0] ? " selected" : "") + ">" + esc(o[1]) + "</option>").join("") +
+      '</select></div><div class="bar"><input id="mvf" class="dateIn" dir="ltr" inputmode="numeric" placeholder="من: يوم/شهر/سنة" value="' + dIn(f.from) + '">' +
+      '<input id="mvto" class="dateIn" dir="ltr" inputmode="numeric" placeholder="إلى: يوم/شهر/سنة" value="' + dIn(f.to) + '"></div>' +
+      '<div class="card">' + movRows(shown) + (rows.length > shown.length ? '<div class="empty">يظهر أحدث ٢٠٠ حركة من ' + AR(rows.length) + " — استخدم البحث أو التقارير</div>" : "") + "</div>";
   };
 
   /* ============ ٣) تنبيه النسخة الاحتياطية القديمة ============ */
@@ -343,7 +368,7 @@
     } catch (err) { }
   };
 
-  window.__f6 = { vsParse: vsParse, vsRun: vsRun, capRows: capRows, capOver: capOver, missList: missList, bkState: bkState, capSection: capSection, bkCheck: bkCheck };
+  window.__f6 = { alNorm: alNorm, mvHit: mvHit, vsParse: vsParse, vsRun: vsRun, capRows: capRows, capOver: capOver, missList: missList, bkState: bkState, capSection: capSection, bkCheck: bkCheck };
 
   const _after5 = window.afterRender;
   window.afterRender = function () {
