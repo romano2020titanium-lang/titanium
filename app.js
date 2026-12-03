@@ -161,8 +161,12 @@ function homeView(){
 function cmpMov(a,b){ return a.date!==b.date?(a.date<b.date?1:-1):((b.createdAt||"")<(a.createdAt||"")?-1:1); }
 function movRows(list){
   if(!list.length) return '<div class="empty">لا توجد حركات</div>';
-  return list.map(t=>{ const c=movCur(L,t), an=(accOf(L,t.accountId)||{}).name||"", bn=(accOf(L,t.toAccountId)||{}).name||"";
+  const cards=list.map(t=>{ const c=movCur(L,t), an=(accOf(L,t.accountId)||{}).name||"", bn=(accOf(L,t.toAccountId)||{}).name||"";
     return '<div class="row'+(t.voided?" void":"")+'" data-act="movmenu" data-id="'+t.id+'"><div class="dot">'+typeIcon[t.type]+'</div><div class="main"><b>'+esc(t.type==="transfer"?an+" ← "+bn:t.party)+'</b><small>'+esc(t.category)+" · "+dshow(t.date)+(t.voided?" · ملغاة":"")+(t.subscriptionId?" · اشتراك":"")+(t.invoiceId?" · سداد":"")+'</small></div><div class="amt '+(t.type==="income"?"pos":t.type==="expense"?"neg":"")+'">'+(t.type==="income"?"+":t.type==="expense"?"−":"")+fmt(t.amount,c)+' <small class="mute">'+curLabel(c)+'</small></div></div>'; }).join("");
+  const rows=list.map(t=>{ const c=movCur(L,t), an=(accOf(L,t.accountId)||{}).name||"", bn=(accOf(L,t.toAccountId)||{}).name||"";
+    const cls=t.type==="income"?"pos":t.type==="expense"?"neg":"";
+    return '<tr class="'+(t.voided?"void":"")+'" data-act="movmenu" data-id="'+t.id+'"><td>'+dshow(t.date)+'</td><td>'+esc(t.type==="transfer"?an+" ← "+bn:(t.party||"—"))+'</td><td>'+esc(t.category||"—")+(t.voided?' <span class="chip no">ملغاة</span>':"")+(t.subscriptionId?' <span class="chip">اشتراك</span>':"")+(t.invoiceId?' <span class="chip">سداد</span>':"")+'</td><td>'+esc(an||"—")+'</td><td class="n '+cls+'">'+(t.type==="income"?"+":t.type==="expense"?"−":"")+fmt(t.amount,c)+' '+curLabel(c)+'</td></tr>'; }).join("");
+  return '<div class="mcards">'+cards+'</div><div class="mtbl tbl"><table><thead><tr><th>التاريخ</th><th>الطرف</th><th>البند</th><th>الحساب</th><th class="n">المبلغ</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
 }
 ACT.statement=d=>{ V.page="reports"; V.repKind="cash"; V.repQ={from:"2000-01-01",to:today(),accountId:d.id,grouping:"detail"}; V.rep=null; render(); scrollTo(0,0); setTimeout(()=>{ const b=$("#repRun"); if(b) b.click(); },30); };
 

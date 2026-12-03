@@ -95,3 +95,14 @@ input[type=checkbox]:checked::after{content:"";width:6px;height:12px;border:soli
 input[type=checkbox]:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 body.toasting #view{padding-bottom:170px}
 .err{color:var(--bad,#ff8a80);min-height:1.2em}
+
+/* desktop layout */
+.mtbl{display:none}.mcards{display:block}
+.mtbl tbody tr{cursor:pointer}.mtbl tbody tr:hover td{background:var(--card2)}.mtbl tr.void td{opacity:.55;text-decoration:line-through}
+.mtbl table{width:100%;border-collapse:collapse}.mtbl td,.mtbl th{white-space:normal}.mtbl td.n,.mtbl th.n{text-align:left;white-space:nowrap}
+@media (min-width:1000px){
+ #shell{max-width:1360px;padding:0 20px}
+ #view{padding:26px 30px 48px;max-width:none}
+ .mtbl{display:block}.mcards{display:none}
+ #banner{max-width:1320px;margin:12px auto 0;width:calc(100% - 40px)}
+}
