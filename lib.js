@@ -16,7 +16,7 @@ const thisMonth = () => today().slice(0,7);
 const uid = () => (crypto.randomUUID?crypto.randomUUID():"id-"+Date.now().toString(36)+Math.random().toString(36).slice(2,10));
 const esc = s => String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const AR = s => String(s).replace(/[0-9]/g,d=>"٠١٢٣٤٥٦٧٨٩"[d]);
-const dshow = d => d ? d.slice(8,10)+" / "+d.slice(5,7)+" / "+d.slice(0,4) : "";
+const dshow = d => d ? AR(d.slice(8,10)+" / "+d.slice(5,7)+" / "+d.slice(0,4)) : "";
 
 function fmtNum(v, digits){
   const neg = v<0; v=Math.abs(v);
@@ -26,7 +26,7 @@ function fmtNum(v, digits){
   s = AR(s).replace(/,/g,"٬").replace(/\./g,"٫");
   return (neg?"−":"")+s;
 }
-const fmt = (cents,c) => fmtNum(cents/scale(c), cur(c).digits);
+const fmt = (cents,c) => fmtNum(cents/scale(c), Math.max(2,cur(c).digits));
 const money = (cents,c) => fmt(cents,c)+" "+curLabel(c);
 
 function parseMoney(text, c, signed){
