@@ -61,6 +61,7 @@ async function remoteGet(){ const r=await fetch(cfg.url+"?token="+encodeURICompo
 async function remotePost(rev,data){ const r=await fetch(cfg.url,{method:"POST",redirect:"follow",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({token:cfg.token,baseRev:rev,data})}); const j=await r.json(); if(!j.ok&&!j.conflict) throw new Error(j.error==="auth"?"رابط الربط غير صحيح":"خطأ من الخادم"); return j; }
 async function sync(){
   if(!cfg) return statusIdle();
+  if(cfg.drive&&!window.__drive) return;
   if(syncing){ again=true; return; }
   if(!navigator.onLine) return statusIdle();
   syncing=true; setStatus("busy","جارٍ المزامنة...");
@@ -122,7 +123,7 @@ function render(){
   renderNav(); $("#orgName").textContent=(L.organization&&L.organization.name)||"الإدارة المالية";
   const v=$("#view");
   const bn=$("#banner");
-  if(!cfg){ bn.hidden=false; bn.innerHTML=ICONS.warn+" هذا الجهاز غير مربوط بالمزامنة. افتح <b>رابطك الخاص</b> الذي وصلك مرة واحدة على هذا الجهاز لتتزامن بياناتك مع باقي أجهزتك، أو اربط الجهاز بكود من جهاز مربوط.<div class=\"btns\" style=\"margin-top:10px\"><button class=\"btn sm\" data-act=\"pairenter\">ربط بكود من ٦ أرقام</button></div>"; } else if(inboxMeta&&!L.organization&&!L.accounts.length){ bn.hidden=false; bn.innerHTML=ICONS.ok+" وصلت بيانات من برنامج الكمبيوتر. استيراد بيانات الكمبيوتر؟<div class=\"btns\" style=\"margin-top:10px\"><button class=\"btn sm\" data-act=\"inboximport\">استيراد بيانات الكمبيوتر</button></div>"; } else bn.hidden=true;
+  if(!cfg){ bn.hidden=false; bn.innerHTML=ICONS.warn+" هذا الجهاز غير مربوط بالمزامنة. اضغط <b>اربط الدرايف بتاعك</b> وسجّل الدخول بحساب Google مرة واحدة لتتزامن بياناتك مع كل أجهزتك. (أو افتح رابطك الخاص القديم، أو اربط بكود.)<div class=\"btns\" style=\"margin-top:10px\"><button class=\"btn sm\" data-act=\"driveconnect\">اربط الدرايف بتاعك</button><button class=\"btn sm sec\" data-act=\"pairenter\">ربط بكود من ٦ أرقام</button></div>"; } else if(inboxMeta&&!L.organization&&!L.accounts.length){ bn.hidden=false; bn.innerHTML=ICONS.ok+" وصلت بيانات من برنامج الكمبيوتر. استيراد بيانات الكمبيوتر؟<div class=\"btns\" style=\"margin-top:10px\"><button class=\"btn sm\" data-act=\"inboximport\">استيراد بيانات الكمبيوتر</button></div>"; } else bn.hidden=true;
   if(!L.organization){ v.innerHTML=setupView(); return; }
   v.innerHTML=({home:homeView,moves:movesView,accounts:accountsView,invoices:invoicesView,monthly:monthlyView,reports:reportsView,settings:settingsView,...(window.EXTRA_VIEWS||{})}[V.page]||homeView)()+sign();
   if(V.page==="reports") bindReports();
@@ -131,7 +132,7 @@ function render(){
 
 /* ---- setup ---- */
 function setupView(){
-  return '<h1>أهلاً بك في Titanium</h1><div class="card"><p>ابدأ بإدخال بيانات المنشأة وأول حساب مالي، أو استورد بياناتك من برنامج الويندوز.</p><div class="btns"><button class="btn" data-act="setup">إعداد جديد</button><button class="btn sec" data-act="import">استيراد من برنامج الويندوز</button></div></div><div class="card"><p style="margin-top:0">هل عندك بيانات على جهاز آخر مربوط؟ اربط هذا الجهاز بكود من ٦ أرقام.</p><div class="btns"><button class="btn sec" data-act="pairenter">ربط بكود</button></div></div><div class="card mute" style="font-size:14px">إذا كانت هذه بياناتك موجودة على جهاز آخر ومربوط، افتح رابطك الخاص هنا وستظهر البيانات تلقائيًا.</div>';
+  return '<h1>أهلاً بك في Titanium</h1><div class="card"><p>ابدأ بإدخال بيانات المنشأة وأول حساب مالي، أو استورد بياناتك من برنامج الويندوز.</p><div class="btns"><button class="btn" data-act="driveconnect">اربط الدرايف بتاعك</button><button class="btn sec" data-act="setup">إعداد جديد</button><button class="btn sec" data-act="import">استيراد من برنامج الويندوز</button></div></div><div class="card"><p style="margin-top:0">هل عندك بيانات على جهاز آخر مربوط؟ اربط هذا الجهاز بكود من ٦ أرقام.</p><div class="btns"><button class="btn sec" data-act="pairenter">ربط بكود</button></div></div><div class="card mute" style="font-size:14px">إذا كانت هذه بياناتك موجودة على جهاز آخر ومربوط، افتح رابطك الخاص هنا وستظهر البيانات تلقائيًا.</div>';
 }
 ACT.setup=()=>form({title:"إعداد المنشأة",fields:[
   {k:"name",label:"اسم المنشأة",val:""},{k:"activity",label:"النشاط",val:""},{k:"currency",label:"العملة الافتراضية",type:"select",opts:curOpts(),val:"EGP"},
@@ -356,7 +357,7 @@ ACT.repprint=()=>{ if(!V.rep) return; $("#printArea").innerHTML=printHtml(V.rep)
 function settingsView(){
   const o=L.organization;
   return '<h1>الإعدادات</h1>'+
-  '<div class="card"><h2 style="margin-top:0">المزامنة بين الأجهزة</h2>'+(cfg?'<p>'+ICONS.ok+' هذا الجهاز مربوط. بياناتك محفوظة في حساب Google الخاص بك وتتزامن تلقائيًا بين هاتفك وكمبيوترك.</p><p class="mute" style="font-size:13.5px">'+(syncErr?"آخر خطأ: "+esc(syncErr)+"<br>":"")+(lastOk?"آخر مزامنة: "+new Date(lastOk).toLocaleTimeString("ar-EG"):"")+'</p><div class="btns"><button class="btn" data-act="syncnow">مزامنة الآن</button><button class="btn" data-act="mkpair">كود ربط جهاز جديد</button><button class="btn sec" data-act="sharelink">نسخ رابطي الخاص (احتياطي)</button></div><p class="mute" style="font-size:13px">الرابط الخاص يفتح بياناتك — لا ترسله لأحد غيرك.</p>':'<p>'+ICONS.warn+' غير مربوط. افتح رابطك الخاص على هذا الجهاز مرة واحدة.</p>')+'</div>'+
+  (window.driveCard?driveCard():'')+(cfg&&cfg.drive?'':'<div class="card"><h2 style="margin-top:0">المزامنة بين الأجهزة</h2>'+(cfg?'<p>'+ICONS.ok+' هذا الجهاز مربوط. بياناتك محفوظة في حساب Google الخاص بك وتتزامن تلقائيًا بين هاتفك وكمبيوترك.</p><p class="mute" style="font-size:13.5px">'+(syncErr?"آخر خطأ: "+esc(syncErr)+"<br>":"")+(lastOk?"آخر مزامنة: "+new Date(lastOk).toLocaleTimeString("ar-EG"):"")+'</p><div class="btns"><button class="btn" data-act="syncnow">مزامنة الآن</button><button class="btn" data-act="mkpair">كود ربط جهاز جديد</button><button class="btn sec" data-act="sharelink">نسخ رابطي الخاص (احتياطي)</button></div><p class="mute" style="font-size:13px">الرابط الخاص يفتح بياناتك — لا ترسله لأحد غيرك.</p>':'<p>'+ICONS.warn+' غير مربوط. افتح رابطك الخاص على هذا الجهاز مرة واحدة.</p>')+'</div>')+
   '<div class="card"><h2 style="margin-top:0">بيانات المنشأة</h2><div><b>'+esc(o.name)+'</b><br><span class="mute">'+esc(o.activity)+" · العملة "+esc(o.currency)+'</span></div><div class="btns"><button class="btn" data-act="editorg">تعديل بيانات المنشأة</button></div></div>'+
   '<div class="card"><h2 style="margin-top:0">البيانات والنسخ الاحتياطي</h2><div class="btns"><button class="btn" data-act="import">استيراد (ledger.json من ويندوز أو نسخة احتياطية)</button><button class="btn sec" data-act="exportxlsx">تصدير كل البيانات Excel</button><button class="btn sec" data-act="exportjson">نسخة احتياطية JSON</button></div><p class="mute" style="font-size:13px">تُحفظ نسخة يومية تلقائية في Google Drive داخل مجلد Titanium-backups (آخر ٦٠ يومًا).</p></div>'+
   (window.featSettings?featSettings():'')+'<div class="card"><small class="mute">Titanium 2.0 (نسخة الويب) · يعمل بدون إنترنت ويزامن عند الاتصال</small></div>';
