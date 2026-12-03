@@ -111,3 +111,7 @@ body.toasting #view{padding-bottom:170px}
 @media (min-width:1000px){
  .g3{gap:12px!important}.g3 .stat{padding:14px 18px;min-height:84px}.g3 .stat small{font-size:14px}.g3 .stat b{font-size:24px;margin-top:4px}
 }
+body.light .btn:not(.sec):not(.bad){background:#1c2a50;color:#fff}
+body.light .btn:not(.sec):not(.bad):hover{background:#26386b}
+body.light #banner{border-color:#c9a25c;background:#fff6e4}
+button:disabled,.btn:disabled{opacity:1!important;background:var(--card2)!important;color:var(--mute)!important;border:1px dashed var(--line)!important;cursor:not-allowed}
