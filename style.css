@@ -1,8 +1,8 @@
 @font-face{font-family:Cairo;font-weight:400;src:url(Mizan.Assets.Cairo-Regular.ttf) format("truetype");font-display:swap}
 @font-face{font-family:Cairo;font-weight:600;src:url(Mizan.Assets.Cairo-SemiBold.ttf) format("truetype");font-display:swap}
 @font-face{font-family:Cairo;font-weight:700;src:url(Mizan.Assets.Cairo-Bold.ttf) format("truetype");font-display:swap}
-:root{--bg:#0c151d;--bg2:#101e29;--card:#1b2933;--card2:#243541;--line:#3d5160;--text:#eef4f7;--mute:#adbdc8;--acc:#3ccfb5;--acc2:#52d6b4;--accT:#0c151d;--bad:#f68b7f;--good:#52d6b4;--warn:#f1c05a;--shadow:0 6px 22px rgba(0,0,0,.35)}
-body.light{--bg:#f4f7fa;--bg2:#e7eff4;--card:#ffffff;--card2:#eef3f7;--line:#c9d7e1;--text:#111e29;--mute:#4f6575;--acc:#0d8877;--acc2:#13a58f;--accT:#ffffff;--bad:#b03c33;--good:#137b55;--warn:#a06a00;--shadow:0 4px 16px rgba(20,40,60,.12)}
+:root{--bg:#0d1322;--bg2:#121a2f;--card:#1a2340;--card2:#243052;--line:#38466f;--text:#f5f7fc;--mute:#b0bad4;--acc:#f2b84b;--acc2:#f7c969;--accT:#1c1505;--bad:#ff938d;--good:#4fd8a4;--warn:#ffd166;--shadow:0 6px 22px rgba(3,7,20,.45)}
+body.light{--bg:#faf7f1;--bg2:#f1eadd;--card:#ffffff;--card2:#f6efe3;--line:#ded3bf;--text:#1b2236;--mute:#5a6378;--acc:#9a6212;--acc2:#b4761c;--accT:#ffffff;--bad:#b03c33;--good:#12724f;--warn:#8f5a08;--shadow:0 4px 16px rgba(60,40,10,.12)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--text);font-family:Cairo,system-ui,sans-serif;font-size:16px}
 button,input,select,textarea{font-family:inherit;font-size:inherit;color:inherit}
@@ -105,4 +105,9 @@ body.toasting #view{padding-bottom:170px}
  #view{padding:26px 30px 48px;max-width:none}
  .mtbl{display:block}.mcards{display:none}
  #banner{max-width:1320px;margin:12px auto 0;width:calc(100% - 40px)}
+}
+.stat small{line-height:1.4}.stat b{line-height:1.45;overflow:visible}
+.g3 .stat{min-height:64px;display:flex;flex-direction:column;justify-content:flex-start}
+@media (min-width:1000px){
+ .g3{gap:12px!important}.g3 .stat{padding:14px 18px;min-height:84px}.g3 .stat small{font-size:14px}.g3 .stat b{font-size:24px;margin-top:4px}
 }

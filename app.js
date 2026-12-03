@@ -102,7 +102,7 @@ document.addEventListener("click",e=>{
 const ACT={};
 
 /* ---- theme ---- */
-function applyTheme(){ const l=localStorage.getItem(THEME)==="light"; document.body.classList.toggle("light",l); $('meta[name=theme-color]').content=l?"#e7eff4":"#0c151d"; }
+function applyTheme(){ const l=localStorage.getItem(THEME)==="light"; document.body.classList.toggle("light",l); $('meta[name=theme-color]').content=l?"#f1eadd":"#121a2f"; }
 $("#themeBtn").onclick=()=>{ localStorage.setItem(THEME,localStorage.getItem(THEME)==="light"?"dark":"light"); applyTheme(); };
 applyTheme();
 
