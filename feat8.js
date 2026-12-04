@@ -58,14 +58,21 @@ ACT.kextend=async e=>{try{await admin("keys_extend",{id:e.id,days:3});toast("ت�
 ACT.kdel=e=>confirmBox("حذف المفتاح من القائمة نهائيًا؟","حذف",async()=>{try{await admin("keys_delete",{id:e.id})}catch(x){toast("تعذر الحذف")}reopen()});
 ACT.proxycopy=()=>copyText(SCRIPT_CODE,"تم نسخ كود السكربت (يشمل مفاتيح التفعيل) — الصقه في script.new");
 const _sv=window.settingsView||settingsView;
-settingsView=function(){let h=_sv();if(keyMode()){const a=act();return h+'<div class="card"><h2 style="margin-top:0">التفعيل</h2><p style="line-height:1.9">هذا الجهاز مفعّل بمفتاح'+(a.exp?"، ينتهي: "+esc(fmt(a.exp)):"، دائم")+". بياناتك في درايفك أنت. لو انتهى المفتاح يتقفل التطبيق فقط وتبقى بياناتك كما هي.</p></div>"}
+const bakCard=()=>{const l=+ge(K_BAK)||0;return '<div class="card"><h2 style="margin-top:0">نسخة احتياطية تلقائية على الجهاز</h2><p class="mute" style="font-size:13px;line-height:1.9">كل ٣ أيام، عند فتح البرنامج، تُحفظ نسخة من بياناتك في مجلد التنزيلات بدون إنترنت ودون الدرايف. آخر نسخة: '+(l?esc(fmt(l)):'لم تُحفظ بعد')+'. للاسترجاع استخدم زر الاستيراد واختر الملف.</p></div>'};
+settingsView=function(){let h=_sv()+bakCard();if(keyMode()){const a=act();return h+'<div class="card"><h2 style="margin-top:0">التفعيل</h2><p style="line-height:1.9">هذا الجهاز مفعّل بمفتاح'+(a.exp?"، ينتهي: "+esc(fmt(a.exp)):"، دائم")+". بياناتك في درايفك أنت. لو انتهى المفتاح يتقفل التطبيق فقط وتبقى بياناتك كما هي.</p></div>"}
 const on=!!scriptCfg();return h+'<div class="card"><h2 style="margin-top:0">مفاتيح التفعيل</h2><p class="mute" style="font-size:13px;line-height:1.9">تفتح البرنامج لأشخاص تختارهم بمفتاح له مدة (تجربة ٣ أيام أو دائم). المفتاح يُفحص في سكربت الحماية حيث بياناتك، فمن لا يملك مفتاحًا ساريًا لا يصل لبياناتك أصلًا. أنت (الكاهن) لا تُقفل أبدًا.</p>'+(on?'<div class="btns"><button class="btn" data-act="keysadmin">إدارة المفاتيح</button></div>':'<p class="mute" style="font-size:13px;line-height:1.9">المفاتيح تحتاج سكربت الحماية (الكارت اللي فوق). ركّبه أو حدّثه بآخر كود، ثم ارجع هنا.</p>')+"</div>"};
 /* علامة المالك داخل درايفه الخاص: تُكتب من جهاز المالك فقط، وتثبت ملكية الحساب عند الاسترجاع على جهاز جديد */
 async function ownerMark(){try{if(!isOwner()||ge("tit_ownmark")==="1"||ge("tit_drive")!=="1")return;const x=gj("tit_gat");if(!x||!x.t||x.e<=Date.now()+60000)return;const dr=window.__drive;if(!dr)return;let id=await dr.findFile("owner.json");if(!id)await dr.writeFile(null,"owner.json",{owner:1,at:Date.now()});se("tit_ownmark","1")}catch(e){}}
+/* ===== نسخة احتياطية محلية تلقائية كل ٣ أيام (بدون درايف). نفس صيغة «حفظ نسخة احتياطية» وتُستعاد بنفس زر الاستيراد ===== */
+const K_BAK="tit_autobak",BAK_MS=3*86400000;
+function bakStamp(){se(K_BAK,String(Date.now()))}
+function autoBackup(){try{if(locked||!unlocked()||!hasContent())return;const last=+ge(K_BAK)||0,now=Date.now();if(last&&now>=last&&now-last<BAK_MS)return;bakStamp();download("Church-Accountant-auto-backup-"+new Date().toISOString().slice(0,10)+".json",JSON.stringify(L),"application/json");toast("تم حفظ نسخة احتياطية تلقائية في مجلد التنزيلات")}catch(e){}}
+const _ej=ACT.exportjson;if(_ej)ACT.exportjson=function(){bakStamp();return _ej.apply(this,arguments)};
 /* ===== تشغيل ===== */
 const tl=document.getElementById("tl0");if(tl)tl.remove();
 if(!unlocked()){const a=act();showLock(a&&a.dead?a.dead:null);verify()}else{document.body.classList.remove("tl");verify();ownerMark()}
-setInterval(()=>{verify();ownerMark()},300000);
+setInterval(()=>{verify();ownerMark();autoBackup()},300000);
+setTimeout(autoBackup,4000);
 if(unlocked()&&typeof proxyOn==="function"&&proxyOn())setTimeout(()=>{try{statusIdle();sync()}catch(e){}},150);
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)verify()});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){verify();autoBackup()}});
 })();
