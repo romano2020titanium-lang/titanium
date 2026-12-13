@@ -48,3 +48,336 @@ async function verifyRevoke(code,app,pub){
 function peek(code){try{const b=dec(String(code).slice(4));const p=b.slice(0,18);return{app:String.fromCharCode(p[1],p[2]),serial:(p[13]<<16)|(p[14]<<8)|p[15],days:(p[16]<<8)|p[17],exp:expMs((p[16]<<8)|p[17])}}catch(e){return null}}
 g.A3={APPS,enc,dec,b64u,unb64u,makeRequest,parseRequest,requestCode,devOf,expMs,dayOf,EPOCH,DAY,genKeys,privKey,issue,revoke,verifyActivation,verifyRevoke,peek}
 })(typeof window!=="undefined"?window:globalThis);
+
+/* ============================================================
+   طبقة التفعيل والتجربة — نفس نظام «كرم الرب»
+   التطبيق: CA   (محاسب الكنيسة)
+   التجربة: ٣ أيام ← بعدها شاشة تفعيل فيها كود الطلب ورقم أبونا شربل على واتساب.
+   جهاز صاحب البرنامج بيفتح على طول، وفيه كلمة سر احتياطية.
+   لو مكتبة التفعيل مش متحمّلة: البرنامج بيفضل مفتوح (fail-open).
+   ============================================================ */
+(function () {
+  "use strict";
+  var APP = "CA";
+  var APP_NAME = "محاسب الكنيسة";
+  var APP_EN = "Church Accountant";
+  var PUB = "BBFOAvu1hpWAI7FM-U4h02RpqxPp9va_4NNV2uZxlOi3qggWUjY3HLlc9DATTJW8s2BaiGspksXMIh7VWGpokek";
+  var WA = "201556252525", WA_SHOW = "01556252525";
+  var TRIAL_DAYS = 3;
+  var OWNER_REQ = "";          /* كود طلب جهاز صاحب البرنامج (فاضي = مش متسجل بعد) */
+  var OWNER_SALT = "464b3aa283576bc5bfc7c22223c70d4b";
+  var OWNER_ITER = 200000;
+  var OWNER_HASH = "700c7505801d024a42b4cda473840c4abc3a6b441a7188a7882487614cbceaaf";
+  var DEVKEY = "tit_a3dev_CA";
+  var DAY = 86400000;
+
+  function ge(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function se(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function rm(k) { try { localStorage.removeItem(k); } catch (e) {} }
+  function gj(k) { try { return JSON.parse(ge(k) || "null"); } catch (e) { return null; } }
+  function K(s) { return "lic_" + APP + "_" + s; }
+  function now() { return Date.now(); }
+
+  /* ---------- المكتبة متاحة؟ (لو لأ: مفيش قفل خالص) ---------- */
+  function libOk() {
+    try { return typeof A3 !== "undefined" && A3 && typeof A3.verifyActivation === "function" && typeof A3.requestCode === "function" && !!PUB; }
+    catch (e) { return false; }
+  }
+  function devBytes() { try { return A3.devOf(APP, DEVKEY); } catch (e) { return null; } }
+  function reqCode() { try { return A3.requestCode(APP, DEVKEY); } catch (e) { return ""; } }
+
+  /* ---------- جهاز صاحب البرنامج ---------- */
+  function ownerByReq() {
+    try {
+      if (!OWNER_REQ) return false;
+      var body = String(OWNER_REQ).replace(/[^0-9A-Za-z]/g, "").replace(/^[A-Za-z]{2}/, "").slice(0, 16);
+      var want = A3.dec(body); if (!want || want.length < 10) return false;
+      var mine = devBytes(); if (!mine) return false;
+      for (var i = 0; i < 10; i++) { if (want[i] !== mine[i]) return false; }
+      return true;
+    } catch (e) { return false; }
+  }
+  function isOwner() { return ge(K("own")) === "1" || ownerByReq(); }
+
+  /* ---------- هل الجهاز ده كان فيه بيانات قبل التحديث؟ ---------- */
+  function hasAppData() {
+    try {
+      if (APP === "SP") {
+        var st = ge("priest-assistant-v1");
+        if (st && st.length > 200) return true;
+        var ks = Object.keys(localStorage);
+        for (var i = 0; i < ks.length; i++) {
+          var k = ks[i];
+          if (/^priest-/.test(k) && !/^priest-(readings-cache|guide-seen|lang)$/.test(k)) return true;
+        }
+        return false;
+      }
+      if (APP === "CA") {
+        var dd = ge("tit_data_v1");
+        if (dd && dd.length > 100) return true;
+        return false;
+      }
+      if (APP === "MC") {
+        var known = /^(priest-|tit_|lic_|mc$|mc-|__mc)/;
+        var kk = Object.keys(localStorage);
+        for (var j = 0; j < kk.length; j++) {
+          if (!known.test(kk[j]) && kk[j].length > 3) return true;
+        }
+        return false;
+      }
+      return false;
+    } catch (e) { return false; }
+  }
+
+  /* ---------- التجربة ---------- */
+  function ensure() {
+    var t0 = Number(ge(K("t0")) || 0);
+    if (!t0) {
+      se(K("t0"), String(now()));
+      if (hasAppData()) se(K("own"), "1");     /* جهاز صاحب البرنامج: فيه بيانات قبل التحديث */
+    }
+    var seen = Number(ge(K("seen")) || 0);
+    if (!seen || now() > seen) se(K("seen"), String(now()));
+  }
+  function clockBack() { return now() < (Number(ge(K("seen")) || 0) - DAY); }
+  function trialLeft() {
+    try {
+      ensure();
+      if (clockBack()) return 0;
+      var end = Number(ge(K("t0")) || 0) + TRIAL_DAYS * DAY;
+      var left = end - now();
+      return left > 0 ? Math.ceil(left / DAY) : 0;
+    } catch (e) { return TRIAL_DAYS; }
+  }
+  function actRec() { return gj(K("act")); }
+  function active() {
+    if (isOwner()) return true;
+    var a = actRec();
+    return !!(a && Number(a.exp) > now());
+  }
+  function locked() {
+    try {
+      if (!libOk()) return false;               /* fail-open */
+      if (active()) return false;
+      return trialLeft() <= 0;
+    } catch (e) { return false; }
+  }
+  function fmt(ms) {
+    try { return new Date(ms).toLocaleDateString("ar-EG", { day: "numeric", month: "long", year: "numeric" }); }
+    catch (e) { return String(ms); }
+  }
+  function statusText() {
+    if (isOwner()) return "مفعّل — جهاز صاحب البرنامج";
+    var a = actRec();
+    if (a && Number(a.exp) > now()) return "مفعّل لحد " + fmt(Number(a.exp));
+    var d = trialLeft();
+    return d > 0 ? ("تجربة — فاضل " + d + " يوم") : "مش مفعّل";
+  }
+
+  /* ---------- كلمة سر صاحب البرنامج ---------- */
+  function ownerTry(txt) {
+    txt = String(txt || "");
+    if (!txt) return Promise.resolve(false);
+    var t = now(), rec = gj(K("otry")) || { t: t, n: 0 };
+    if (!rec.t || (t - rec.t) > 600000) rec = { t: t, n: 0 };
+    if (rec.n >= 5) return Promise.resolve("limit");
+    rec.n++; se(K("otry"), JSON.stringify(rec));
+    if (typeof crypto === "undefined" || !crypto.subtle) return Promise.resolve(false);
+    var salt = new Uint8Array(OWNER_SALT.match(/../g).map(function (h) { return parseInt(h, 16); }));
+    return crypto.subtle.importKey("raw", new TextEncoder().encode(txt), "PBKDF2", false, ["deriveBits"])
+      .then(function (k) { return crypto.subtle.deriveBits({ name: "PBKDF2", salt: salt, iterations: OWNER_ITER, hash: "SHA-256" }, k, 256); })
+      .then(function (bits) {
+        var b = new Uint8Array(bits), hex = "";
+        for (var i = 0; i < b.length; i++) hex += ("0" + b[i].toString(16)).slice(-2);
+        if (hex === OWNER_HASH) { se(K("own"), "1"); rm(K("otry")); return true; }
+        return false;
+      }).catch(function () { return false; });
+  }
+
+  /* ---------- التفعيل ---------- */
+  function applyCode(code) {
+    return A3.verifyActivation(String(code || "").trim(), APP, PUB, devBytes()).then(function (r) {
+      if (!r.ok) {
+        return {
+          format: "الكود مش مظبوط. اتأكد إنه متلصق كامل ويبدأ بـ ACT-.",
+          wrongapp: "الكود ده لتطبيق تاني، مش لـ" + APP_NAME + ".",
+          badsig: "الكود مش صالح (التوقيع غلط).",
+          wrongdevice: "الكود ده لجهاز تاني. لازم يتعمل كود للجهاز ده بكود الطلب بتاعه.",
+          crypto: "المتصفح مش بيدعم التحقق. جرّب Chrome أو Safari حديث."
+        }[r.reason] || "الكود مش صالح.";
+      }
+      var exp = r.exp || Date.UTC(2099, 0, 1);
+      if (exp <= now()) return "الكود ده منتهي. اطلب كود جديد من أبونا شربل.";
+      se(K("act"), JSON.stringify({ code: String(code).trim().toUpperCase(), serial: r.serial, exp: exp }));
+      return "";
+    }).catch(function () { return "مقدرناش نتحقق من الكود. جرّب تاني."; });
+  }
+
+  /* ---------- الواجهة ---------- */
+  var CSS = ""
+    + "#licOv{position:fixed;inset:0;z-index:2147483000;background:#0f1424;color:#f2eef6;direction:rtl;overflow:auto;padding:18px;font-family:inherit;line-height:1.8}"
+    + "#licOv .c{max-width:430px;margin:6vh auto 0;background:#1a2138;border:1px solid rgba(255,255,255,.10);border-radius:18px;padding:20px}"
+    + "#licOv h2{margin:0 0 4px;font-size:20px}"
+    + "#licOv .sub{opacity:.75;font-size:13.5px;margin-bottom:12px}"
+    + "#licOv .code{direction:ltr;text-align:center;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15px;letter-spacing:.5px;background:rgba(0,0,0,.30);padding:10px;border-radius:10px;user-select:all;word-break:break-all;margin:6px 0}"
+    + "#licOv .wa{display:block;text-align:center;background:#25d366;color:#062a14;font-weight:800;text-decoration:none;padding:12px;border-radius:12px;margin:10px 0 4px}"
+    + "#licOv input{width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(0,0,0,.20);color:inherit;font:inherit;direction:ltr;text-align:center;margin:8px 0}"
+    + "#licOv button{width:100%;padding:12px;border-radius:12px;border:0;font:inherit;font-weight:800;background:#e8b64c;color:#241a00;margin-top:6px;cursor:pointer}"
+    + "#licOv button.s{background:transparent;color:#f2eef6;border:1px solid rgba(255,255,255,.22);font-weight:500}"
+    + "#licOv .msg{min-height:22px;font-size:13.5px;margin-top:6px}"
+    + "#licOv .msg.ok{color:#7fd8a0}#licOv .msg.bad{color:#ff9d8f}"
+    + "#licOv .l{display:block;text-align:center;margin-top:14px;background:none;border:0;color:#f2eef6;opacity:.72;text-decoration:underline;font-weight:400;font-size:13px;cursor:pointer}"
+    + "#licChip{position:fixed;bottom:14px;left:14px;z-index:2147482000;background:#e8b64c;color:#241a00;font-weight:800;font-size:12.5px;padding:8px 12px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.35);cursor:pointer;direction:rtl;font-family:inherit;border:0}"
+    + "body.licLocked{overflow:hidden!important}";
+
+  function css() {
+    try {
+      if (document.getElementById("licCss")) return;
+      var s = document.createElement("style"); s.id = "licCss"; s.textContent = CSS;
+      (document.head || document.documentElement).appendChild(s);
+    } catch (e) {}
+  }
+  function waUrl() {
+    var c = reqCode();
+    var msg = "عايز أفعّل برنامج " + APP_EN + (c ? (" — كود الطلب: " + c) : "");
+    return "https://wa.me/" + WA + "?text=" + encodeURIComponent(msg);
+  }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]; }); }
+
+  function showLock() {
+    try {
+      css();
+      document.body.classList.add("licLocked");
+      if (document.getElementById("licOv")) return;
+      var code = reqCode();
+      var d = document.createElement("div");
+      d.id = "licOv";
+      d.innerHTML = '<div class="c">'
+        + '<h2>' + esc(APP_NAME) + '</h2>'
+        + '<div class="sub">التطبيق محتاج تفعيل — خلصت مدة التجربة (' + TRIAL_DAYS + ' أيام).</div>'
+        + '<div><b>كود الطلب</b> — ابعته لأبونا شربل على واتساب وهيوصلك كود التفعيل:</div>'
+        + '<div class="code" id="licReq">' + esc(code || "—") + '</div>'
+        + '<button class="s" id="licCopy" type="button">انسخ كود الطلب</button>'
+        + '<a class="wa" id="licWa" href="' + esc(waUrl()) + '" target="_blank" rel="noopener">افتح واتساب وابعت كود الطلب</a>'
+        + '<div class="sub" style="margin:8px 0 0">الرقم: <b dir="ltr" style="display:inline-block">' + WA_SHOW + '</b></div>'
+        + '<input id="licIn" placeholder="كود التفعيل (ACT-...)" autocomplete="off" autocapitalize="off" spellcheck="false">'
+        + '<div class="msg" id="licMsg"></div>'
+        + '<button id="licGo" type="button">فعّل</button>'
+        + '<button class="l" id="licOwn" type="button">أنا صاحب البرنامج</button>'
+        + '<div id="licOwnBox" hidden><div class="sub">كلمة سر صاحب البرنامج بتفتح الجهاز ده على طول.</div>'
+        + '<input id="licPw" type="password" placeholder="كلمة السر" autocomplete="off">'
+        + '<div class="msg" id="licPwMsg"></div><button id="licPwGo" type="button">افتح</button></div>'
+        + '</div>';
+      (document.body || document.documentElement).appendChild(d);
+      var msg = function (t, ok) { var m = document.getElementById("licMsg"); if (m) { m.className = "msg " + (ok ? "ok" : "bad"); m.textContent = t || ""; } };
+      var cp = document.getElementById("licCopy");
+      if (cp) cp.onclick = function () { try { navigator.clipboard.writeText(reqCode()); msg("اتنسخ. الصقه في واتساب.", true); } catch (e) { msg("انسخه بإيدك: " + reqCode(), true); } };
+      var go = document.getElementById("licGo");
+      if (go) go.onclick = function () {
+        var v = (document.getElementById("licIn") || {}).value || "";
+        if (!v.trim()) { msg("الصق كود التفعيل الأول.", false); return; }
+        msg("بنتأكد من الكود…", true);
+        applyCode(v).then(function (err) {
+          if (err) { msg(err, false); return; }
+          msg("تم التفعيل ✓", true);
+          setTimeout(function () { hideLock(); }, 900);
+        });
+      };
+      var ow = document.getElementById("licOwn");
+      if (ow) ow.onclick = function () { var b = document.getElementById("licOwnBox"); if (b) b.hidden = !b.hidden; };
+      var pg = document.getElementById("licPwGo");
+      if (pg) pg.onclick = function () {
+        var pm = document.getElementById("licPwMsg");
+        var v = (document.getElementById("licPw") || {}).value || "";
+        var setm = function (t, ok) { if (pm) { pm.className = "msg " + (ok ? "ok" : "bad"); pm.textContent = t; } };
+        setm("بنتأكد…", true);
+        ownerTry(v).then(function (r) {
+          if (r === true) { setm("تم ✓ الجهاز ده بقى جهاز صاحب البرنامج.", true); setTimeout(function () { hideLock(); }, 900); }
+          else if (r === "limit") setm("محاولات كتير. استنى ١٠ دقايق وجرب تاني.", false);
+          else setm("كلمة السر مش مظبوطة.", false);
+        });
+      };
+    } catch (e) { hideLock(); }
+  }
+  function hideLock() {
+    try {
+      var d = document.getElementById("licOv"); if (d) d.remove();
+      document.body.classList.remove("licLocked");
+      render();
+    } catch (e) {}
+  }
+  function showChip() {
+    try {
+      css();
+      if (document.getElementById("licChip") || document.getElementById("licOv")) return;
+      var b = document.createElement("button");
+      b.id = "licChip"; b.type = "button";
+      b.textContent = "نسخة تجربة · فاضل " + trialLeft() + " يوم · فعّل";
+      b.onclick = function () { showActivate(); };
+      (document.body || document.documentElement).appendChild(b);
+    } catch (e) {}
+  }
+  function showActivate() {
+    try {
+      css();
+      var code = reqCode();
+      if (document.getElementById("licAct")) return;
+      var d = document.createElement("div");
+      d.id = "licAct";
+      d.style.cssText = "position:fixed;inset:0;z-index:2147483000;background:rgba(6,8,16,.72);display:flex;align-items:flex-start;justify-content:center;padding:18px;overflow:auto;direction:rtl";
+      d.innerHTML = '<div class="c" style="background:#1a2138;border:1px solid rgba(255,255,255,.1);border-radius:18px;padding:20px;max-width:430px;width:100%;margin-top:6vh;color:#f2eef6;font-family:inherit;line-height:1.8">'
+        + '<h2 style="margin:0 0 6px;font-size:19px">تفعيل ' + esc(APP_NAME) + '</h2>'
+        + '<div class="sub" style="opacity:.75;font-size:13.5px">' + esc(statusText()) + '</div>'
+        + '<div style="margin-top:8px"><b>كود الطلب</b></div>'
+        + '<div class="code" style="direction:ltr;text-align:center;font-family:ui-monospace,Menlo,Consolas,monospace;background:rgba(0,0,0,.3);padding:10px;border-radius:10px;user-select:all;margin:6px 0">' + esc(code || "—") + '</div>'
+        + '<a class="wa" style="display:block;text-align:center;background:#25d366;color:#062a14;font-weight:800;text-decoration:none;padding:12px;border-radius:12px;margin:10px 0" href="' + esc(waUrl()) + '" target="_blank" rel="noopener">افتح واتساب وابعت كود الطلب</a>'
+        + '<input id="licActIn" placeholder="كود التفعيل (ACT-...)" autocomplete="off" style="width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(0,0,0,.2);color:inherit;font:inherit;direction:ltr;text-align:center;margin:8px 0">'
+        + '<div id="licActMsg" style="min-height:22px;font-size:13.5px"></div>'
+        + '<button id="licActGo" type="button" style="width:100%;padding:12px;border-radius:12px;border:0;font:inherit;font-weight:800;background:#e8b64c;color:#241a00">فعّل الكود</button>'
+        + '<button id="licActClose" type="button" style="width:100%;margin-top:8px;padding:10px;border-radius:12px;background:transparent;color:#f2eef6;border:1px solid rgba(255,255,255,.22);font:inherit">رجوع للتطبيق</button>'
+        + '</div>';
+      (document.body || document.documentElement).appendChild(d);
+      var setm = function (t, ok) { var m = document.getElementById("licActMsg"); if (m) { m.style.color = ok ? "#7fd8a0" : "#ff9d8f"; m.textContent = t || ""; } };
+      document.getElementById("licActClose").onclick = function () { d.remove(); };
+      document.getElementById("licActGo").onclick = function () {
+        var v = (document.getElementById("licActIn") || {}).value || "";
+        if (!v.trim()) { setm("الصق كود التفعيل الأول.", false); return; }
+        setm("بنتأكد من الكود…", true);
+        applyCode(v).then(function (err) {
+          if (err) { setm(err, false); return; }
+          setm("تم التفعيل ✓", true);
+          setTimeout(function () { d.remove(); render(); }, 900);
+        });
+      };
+    } catch (e) {}
+  }
+
+  function render() {
+    try {
+      if (!libOk()) { hideAll(); return; }
+      if (locked()) { var c = document.getElementById("licChip"); if (c) c.remove(); showLock(); return; }
+      var ov = document.getElementById("licOv"); if (ov) ov.remove();
+      document.body.classList.remove("licLocked");
+      if (!active() && trialLeft() > 0) showChip();
+      else { var ch = document.getElementById("licChip"); if (ch) ch.remove(); }
+    } catch (e) {}
+  }
+  function hideAll() {
+    try {
+      var a = document.getElementById("licOv"); if (a) a.remove();
+      var b = document.getElementById("licChip"); if (b) b.remove();
+      document.body.classList.remove("licLocked");
+    } catch (e) {}
+  }
+
+  function boot() {
+    try {
+      ensure();
+      render();
+      setInterval(function () { if (libOk() && locked()) { if (!document.getElementById("licOv")) showLock(); } }, 1500);
+    } catch (e) {}
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
+  window.__LIC__ = { status: statusText, locked: locked, left: trialLeft, owner: isOwner, activate: applyCode, req: reqCode };
+})();
