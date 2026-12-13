@@ -64,6 +64,7 @@ g.A3={APPS,enc,dec,b64u,unb64u,makeRequest,parseRequest,requestCode,devOf,expMs,
   var PUB = "BBFOAvu1hpWAI7FM-U4h02RpqxPp9va_4NNV2uZxlOi3qggWUjY3HLlc9DATTJW8s2BaiGspksXMIh7VWGpokek";
   var WA = "201556252525", WA_SHOW = "01556252525";
   var TRIAL_DAYS = 3;
+  var OWN_UI = false;   /* CA: شاشة القفل بتاعته feat8 هي اللي بتظهر، إحنا بنحسب التجربة بس */
   var OWNER_REQ = "";          /* كود طلب جهاز صاحب البرنامج (فاضي = مش متسجل بعد) */
   var OWNER_SALT = "464b3aa283576bc5bfc7c22223c70d4b";
   var OWNER_ITER = 200000;
@@ -355,7 +356,7 @@ g.A3={APPS,enc,dec,b64u,unb64u,makeRequest,parseRequest,requestCode,devOf,expMs,
   function render() {
     try {
       if (!libOk()) { hideAll(); return; }
-      if (locked()) { var c = document.getElementById("licChip"); if (c) c.remove(); showLock(); return; }
+      if (locked()) { var c = document.getElementById("licChip"); if (c) c.remove(); if (OWN_UI) showLock(); return; }
       var ov = document.getElementById("licOv"); if (ov) ov.remove();
       document.body.classList.remove("licLocked");
       if (!active() && trialLeft() > 0) showChip();
@@ -374,7 +375,7 @@ g.A3={APPS,enc,dec,b64u,unb64u,makeRequest,parseRequest,requestCode,devOf,expMs,
     try {
       ensure();
       render();
-      setInterval(function () { if (libOk() && locked()) { if (!document.getElementById("licOv")) showLock(); } }, 1500);
+      if (OWN_UI) setInterval(function () { if (libOk() && locked()) { if (!document.getElementById("licOv")) showLock(); } }, 1500);
     } catch (e) {}
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
