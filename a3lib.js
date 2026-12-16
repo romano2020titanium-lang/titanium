@@ -44,9 +44,18 @@ async function verifyRevoke(code,app,pub){
   const a=String.fromCharCode(p[1],p[2]);if(a!==app)return{ok:false,reason:"wrongapp"};
   if(!(await crypto.subtle.verify(SIG,await pubKey(pub),sig,cat(ascii("A3R"),p))))return{ok:false,reason:"badsig"};
   return{ok:true,serial:(p[3]<<16)|(p[4]<<8)|p[5]}}catch(e){return{ok:false,reason:"format"}}}
+/* ---------- كود المالك OWN-: يفتح الجهاز كجهاز صاحب البرنامج بدون كلمة سر ---------- */
+async function issueOwner(priv,reqCode,serial){const r=parseRequest(reqCode);if(!r.ok)throw new Error("request:"+r.reason);const p=cat([2],ascii(r.app),r.dev,[(serial>>16)&255,(serial>>8)&255,serial&255],[0xFF,0xFF]);const sig=new Uint8Array(await crypto.subtle.sign(SIG,priv,cat(ascii("A3O"),p)));return"OWN-"+grp(enc(cat(p,sig)),6)}
+async function verifyOwner(code,app,pub,devBytes){
+ try{const s=String(code||"").trim();if(!/^OWN-/i.test(s))return{ok:false,reason:"format"};const b=dec(s.slice(4));if(!b||b.length!==82)return{ok:false,reason:"format"};
+  const p=b.slice(0,18),sig=b.slice(18);if(p[0]!==2)return{ok:false,reason:"format"};
+  const a=String.fromCharCode(p[1],p[2]);if(a!==app)return{ok:false,reason:"wrongapp",app:a};
+  if(!(await crypto.subtle.verify(SIG,await pubKey(pub),sig,cat(ascii("A3O"),p))))return{ok:false,reason:"badsig"};
+  const dev=p.slice(3,13);if(enc(dev)!==enc(devBytes))return{ok:false,reason:"wrongdevice"};
+  return{ok:true,owner:true,serial:(p[13]<<16)|(p[14]<<8)|p[15]}}catch(e){return{ok:false,reason:"format"}}}
 /* فك كود التفعيل بدون تحقق (للعرض في قائمة المُصدِر) */
 function peek(code){try{const b=dec(String(code).slice(4));const p=b.slice(0,18);return{app:String.fromCharCode(p[1],p[2]),serial:(p[13]<<16)|(p[14]<<8)|p[15],days:(p[16]<<8)|p[17],exp:expMs((p[16]<<8)|p[17])}}catch(e){return null}}
-g.A3={APPS,enc,dec,b64u,unb64u,makeRequest,parseRequest,requestCode,devOf,expMs,dayOf,EPOCH,DAY,genKeys,privKey,issue,revoke,verifyActivation,verifyRevoke,peek}
+g.A3={APPS,enc,dec,b64u,unb64u,makeRequest,parseRequest,requestCode,devOf,expMs,dayOf,EPOCH,DAY,genKeys,privKey,issue,revoke,verifyActivation,verifyRevoke,verifyOwner,peek,issueOwner}
 })(typeof window!=="undefined"?window:globalThis);
 
 /* ============================================================
